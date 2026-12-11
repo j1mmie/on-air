@@ -86,6 +86,25 @@ cannot inflate, and the JSON body starts with a UTF-8 BOM that trips
 `response.json()`. So the fetch asks for `identity` and parses
 `response.text` with the BOM stripped.
 
+### The font
+
+`fonts/tom-thumb.bdf` is the stock 3x5 Tom Thumb with one glyph changed: **N**
+is 4 columns wide (5 including the gap) instead of 3. At 3 columns the
+diagonal has nowhere to go, so the stock N is a solid block that reads as an M:
+
+```
+stock N    widened N
+ X.X         X..X
+ XXX         XX.X
+ XXX         X.XX
+ XXX         X..X
+ X.X         X..X
+```
+
+Only N was changed, so everything else still lines up on the 4px grid; a line
+of text containing one gains a single pixel of width. M has the same problem
+and the same fix if it ever matters.
+
 ### Changing the layout
 
 `tools/simulator` runs this code on a laptop and renders the panel to PNGs, so
