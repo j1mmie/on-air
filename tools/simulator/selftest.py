@@ -245,9 +245,11 @@ def test_muni():
     rig.display.refresh(False, [])
     rig.display.set_transit("N: 17, 34, 45m")
     rows = lit_rows(rig.renderer.pixels(rig.root_group))
-    row_xs = [x for y, row in rows.items() if y > 6 for x in row]
+    row_xs = [x for y, row in rows.items() if 23 <= y <= 30 for x in row]
     check("the countdown fits the panel", row_xs and max(row_xs) <= 63,
           f"max x {max(row_xs) if row_xs else '-'}")
+    check("it starts one pixel from the left edge", row_xs and min(row_xs) == 1,
+          f"min x {min(row_xs) if row_xs else '-'}")
     countdown = [y for y in rows if 23 <= y <= 30]
     check("it sits on the bottom text row", bool(countdown), str(sorted(rows)))
     check("it clears the last row for the status pixel",

@@ -65,7 +65,7 @@ class Display:
             names_font,
             text="",
             color=TRANSIT_COLOR,
-            x=0,
+            x=1,
             y=28,
         )
         self._transit_text = ""
@@ -176,8 +176,6 @@ class Display:
         if text == self._transit_label.text:
             return False
         self._transit_label.text = text
-        width = self._transit_label.bounding_box[2] if text else 0
-        self._transit_label.x = max(0, (64 - width) // 2)
         return True
 
     def refresh(self, is_on_air: bool, names: list) -> None:
