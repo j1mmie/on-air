@@ -9,6 +9,7 @@ from network import NetworkManager
 from clock import Clock
 from weather import Weather
 from info import Info
+from muni import Muni
 
 display = Display()
 state = State()
@@ -24,7 +25,15 @@ def make_info(pool) -> Info:
     session = adafruit_requests.Session(pool, ssl.create_default_context())
     weather = Weather(session, zip_country=os.getenv("ZIP_COUNTRY") or "us")
     clock = Clock(pool, tz_offset=os.getenv("TZ_OFFSET") or 0)
-    return Info(display, clock, weather)
+    muni = Muni(
+        session,
+        api_key=os.getenv("MUNI_API_KEY"),
+        stop_code=os.getenv("MUNI_STOP_CODE"),
+        lines=os.getenv("MUNI_LINES"),
+        label=os.getenv("MUNI_LABEL"),
+        agency=os.getenv("MUNI_AGENCY") or "SF",
+    )
+    return Info(display, clock, weather, muni)
 
 def on_connected(pool):
     try:

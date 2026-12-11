@@ -13,6 +13,11 @@ anyone is on air, so the readings never move. Below it: the red dot, "On Air"
 and the names, as before. The status pixel and the connect-progress dots sit on
 the bottom row, out of the strip's way.
 
+While nobody is on air, the bottom text row shows the next few departures from
+one transit stop - `N: 17, 34, 45m`. It is the row the names use, so it gives
+way the moment someone goes live and comes back when they are done. Leave the
+511 settings out and the row stays empty.
+
 ### Time and temperature
 
 The time comes from NTP. The timezone comes from the weather lookup, which
@@ -28,6 +33,58 @@ coordinates need no lookup at all and are the most reliable.
 
 A failed fetch keeps the last reading on screen for half an hour before
 blanking it, and a clock that has never reached a server shows `--:--`.
+
+### Transit departures
+
+Times come from the [511 SF Bay Open Data
+API](https://511.org/open-data/transit), which covers every Bay Area operator,
+Muni included. It needs a free token - request one at
+[511.org/open-data/token](https://511.org/open-data/token); it arrives by email
+and needs no account. Put it in settings.toml as `MUNI_API_KEY`, with the stop
+code in `MUNI_STOP_CODE`:
+
+```toml
+MUNI_API_KEY = "your-511-token"
+MUNI_STOP_CODE = "13911"        # Carl St & Cole St, inbound
+MUNI_LINES = "N,NBUS,NOWL"      # N Judah, plus its bus and owl variants
+```
+
+Stop codes are the 5-digit numbers on the stop poles, and each direction has
+its own, so the code *is* the direction - 13911 is the inbound platform at Carl
+and Cole, 13909 the outbound one across the street. `tools/muni_stops.py` finds
+others by name and dumps a stop's live departures so you can tell the two sides
+apart:
+
+```bash
+python tools/muni_stops.py <511-token> --line N --match "carl st"
+python tools/muni_stops.py <511-token> --stop 13911
+```
+
+`MUNI_LINES` filters on 511's `LineRef`; leave it blank to count everything
+that stops there. `NBUS` is the N running as a bus during subway work and
+`NOWL` is the late-night service, so all three are worth listing. The row label
+is the first line in the list unless `MUNI_LABEL` says otherwise, and
+`MUNI_AGENCY` (default `SF`) switches operators - `BA` for BART, `AC` for AC
+Transit, `GG` for Golden Gate.
+
+Three departures is the limit: a fourth overflows 64 pixels.
+
+#### Staying inside the request budget
+
+511 allows **60 requests an hour per token, shared across every endpoint**, so
+the device fetches only every 90 seconds and backs off to two minutes after a
+failure. Between fetches the countdown keeps running locally: each arrival is
+stored as "seconds from the moment 511 answered", measured against that
+response's own `ResponseTimestamp`, so the minutes shown never depend on the
+device clock being right, and a train that leaves between fetches drops off the
+row on its own. A fetch that keeps failing for ten minutes clears the row
+rather than counting down numbers nobody should trust.
+
+Two quirks of the API are worth knowing if you touch `muni.py`: responses are
+gzipped for anyone who sends `Accept-Encoding: gzip`, which `adafruit_requests`
+cannot inflate, and the JSON body starts with a UTF-8 BOM that trips
+`response.json()`. So the fetch asks for `identity` and parses
+`response.text` with the BOM stripped.
 
 ### Changing the layout
 

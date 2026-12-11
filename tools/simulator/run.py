@@ -33,13 +33,15 @@ def _rig(settings=None):
     return rig
 
 
-def _info(rig, now=None, temp_f=41.0, offset_seconds=-21600, weather_fails=False):
-    """Build the real Info/Clock/Weather stack on top of the fakes."""
+def _info(rig, now=None, temp_f=41.0, offset_seconds=-21600, weather_fails=False,
+          muni=False, muni_minutes=None):
+    """Build the real Info/Clock/Weather/Muni stack on top of the fakes."""
     import adafruit_ntp
     import adafruit_requests
     import socketpool
     from clock import Clock
     from info import Info
+    from muni import Muni
     from weather import Weather
 
     adafruit_ntp.fake_now = now
@@ -47,10 +49,18 @@ def _info(rig, now=None, temp_f=41.0, offset_seconds=-21600, weather_fails=False
     adafruit_requests.temperature_f = temp_f
     adafruit_requests.utc_offset_seconds = offset_seconds
     adafruit_requests.fail = weather_fails
+    adafruit_requests.muni_minutes = (
+        list(muni_minutes) if muni_minutes is not None
+        else list(adafruit_requests.DEFAULT_MUNI_MINUTES)
+    )
 
     pool = socketpool.SocketPool()
     session = adafruit_requests.Session(pool)
-    info = Info(rig.display, Clock(pool), Weather(session))
+    departures = None
+    if muni:
+        departures = Muni(session, api_key="fake-token", stop_code="13911",
+                          lines="N,NBUS,NOWL")
+    info = Info(rig.display, Clock(pool), Weather(session), departures)
     info.start()
     return info
 
@@ -71,6 +81,37 @@ def idle(args):
     rig.display.server_ready()
     rig.display.refresh(False, [])
     _info(rig, now=datetime(2026, 12, 11, 9, 40), temp_f=41.4)
+    return rig
+
+
+@scene("idle-muni")
+def idle_muni(args):
+    """Idle, with the next three inbound N Judahs on the bottom row."""
+    rig = _rig()
+    rig.display.server_ready()
+    rig.display.refresh(False, [])
+    _info(rig, now=datetime(2026, 12, 11, 17, 40), temp_f=54.0, muni=True)
+    return rig
+
+
+@scene("idle-muni-one")
+def idle_muni_one(args):
+    """Only one train left tonight."""
+    rig = _rig()
+    rig.display.server_ready()
+    rig.display.refresh(False, [])
+    _info(rig, now=datetime(2026, 12, 12, 1, 12), temp_f=48.0, muni=True,
+          muni_minutes=[0.2])
+    return rig
+
+
+@scene("on-air-muni")
+def on_air_muni(args):
+    """On air: the names take the row back, departures keep ticking underneath."""
+    rig = _rig()
+    rig.display.server_ready()
+    _info(rig, now=datetime(2026, 12, 11, 17, 40), temp_f=54.0, muni=True)
+    rig.display.refresh(True, ["jimmie"])
     return rig
 
 

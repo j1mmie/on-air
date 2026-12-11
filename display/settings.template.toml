@@ -14,3 +14,24 @@ LOCATION = "78701"              # US ZIP code
 # Fallback UTC offset in hours, used only until the first weather fetch
 # succeeds (that fetch supplies the real offset, DST included).
 # TZ_OFFSET = "-6"
+
+# Next-departure countdown, from the 511 SF Bay Open Data API. Leave
+# MUNI_API_KEY or MUNI_STOP_CODE blank and the row stays empty.
+# Get a free token (email, no account) at https://511.org/open-data/token
+# MUNI_API_KEY = "your-511-token"
+
+# The 5-digit code on the stop pole. Each direction has its own code:
+# 13911 is Carl St & Cole St inbound, 13909 the outbound side.
+# Look others up with: python tools/muni_stops.py <token> --match "carl st"
+# MUNI_STOP_CODE = "13911"
+
+# Which lines to count, comma separated, matched against 511's LineRef.
+# Blank means every line at the stop. NBUS is the N running as a bus during
+# subway work, NOWL the late-night service.
+# MUNI_LINES = "N,NBUS,NOWL"
+
+# Row label. Defaults to the first entry in MUNI_LINES.
+# MUNI_LABEL = "N"
+
+# 511 operator code: SF is Muni, BA BART, AC AC Transit, GG Golden Gate.
+# MUNI_AGENCY = "SF"

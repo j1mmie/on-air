@@ -4,8 +4,9 @@
     python tools/simulator/selftest.py
 
 Covers clock formatting, the weather/location lookups, the stale-reading
-policy, the pixel layout (nothing clipped, nothing overlapping), and one
-end-to-end boot of code.py with /on and /off requests.
+policy, the 511 departure parsing and countdown, the pixel layout (nothing
+clipped, nothing overlapping), and one end-to-end boot of code.py with /on and
+/off requests.
 """
 
 import importlib.util
@@ -158,6 +159,168 @@ def test_stale_policy():
     adafruit_requests.fail = False
 
 
+def test_muni():
+    print("muni departures")
+    from muni import Muni, _epoch
+
+    check("RFC3339 parses to epoch seconds",
+          _epoch("2026-12-11T17:40:00-08:00") == 1797039600,
+          str(_epoch("2026-12-11T17:40:00-08:00")))
+    check("the UTC offset is applied",
+          _epoch("2026-12-12T01:40:00Z") == _epoch("2026-12-11T17:40:00-08:00"))
+    check("leap years land on the right day",
+          _epoch("2024-03-01T00:00:00Z") - _epoch("2024-02-29T00:00:00Z") == 86400)
+    check("fractional seconds do not derail the offset",
+          _epoch("2026-12-11T17:40:00.123-08:00") == 1797039600)
+    check("junk is rejected, not guessed at", _epoch("tomorrow") is None)
+    check("an empty timestamp is rejected", _epoch(None) is None)
+
+    session = adafruit_requests.Session()
+    adafruit_requests.muni_minutes = [17.4, 34.2, 45.9]
+    adafruit_requests.muni_lines = None
+    adafruit_requests.muni_siri_wrapper = False
+    adafruit_requests.muni_single_visit = False
+
+    check("no token means not configured",
+          Muni(session, stop_code="13911").configured is False)
+    check("no stop code means not configured",
+          Muni(session, api_key="k").configured is False)
+
+    muni = Muni(session, api_key="k", stop_code="13911", lines="N,NBUS,NOWL")
+    check("a stop fetch succeeds", muni.update())
+    check("minutes count down from 511's own clock, floored",
+          muni.minutes() == [17, 34, 45], str(muni.minutes()))
+    check("the row reads as asked", muni.text() == "N: 17, 34, 45m", muni.text())
+    check("the label defaults to the first line", muni.text().startswith("N: "))
+
+    # The countdown has to keep running between fetches, off the local clock.
+    muni._fetched_at -= 300
+    check("departures age without refetching", muni.minutes() == [12, 29, 40],
+          str(muni.minutes()))
+    muni._fetched_at -= 900
+    check("the countdown keeps shrinking", muni.minutes() == [14, 25],
+          str(muni.minutes()))
+    muni._fetched_at -= 900
+    check("departures that have been and gone drop off", muni.minutes() == [10],
+          str(muni.minutes()))
+    muni._fetched_at -= 3600
+    check("an empty list blanks the row", muni.text() == "")
+
+    adafruit_requests.muni_siri_wrapper = True
+    wrapped = Muni(session, api_key="k", stop_code="13911")
+    check("the spec's Siri wrapper is accepted too",
+          wrapped.update() and wrapped.minutes() == [17, 34, 45])
+    adafruit_requests.muni_siri_wrapper = False
+
+    adafruit_requests.muni_single_visit = True
+    single = Muni(session, api_key="k", stop_code="13911")
+    check("a lone visit arriving as a bare object is handled",
+          single.update() and single.minutes() == [17], str(single.minutes()))
+    adafruit_requests.muni_single_visit = False
+
+    adafruit_requests.muni_lines = ["N", "6", "43"]
+    filtered = Muni(session, api_key="k", stop_code="13911", lines="N")
+    check("other lines at the stop are ignored",
+          filtered.update() and filtered.minutes() == [17], str(filtered.minutes()))
+    everything = Muni(session, api_key="k", stop_code="13911", lines="")
+    check("a blank line filter counts everything",
+          everything.update() and len(everything.minutes()) == 3)
+    check("with no filter there is no label", everything.text().startswith("17"),
+          everything.text())
+    adafruit_requests.muni_lines = None
+
+    labelled = Muni(session, api_key="k", stop_code="13911", lines="N", label="NJ")
+    labelled.update()
+    check("an explicit label wins", labelled.text().startswith("NJ: "), labelled.text())
+
+    adafruit_requests.fail = True
+    broken = Muni(session, api_key="k", stop_code="13911")
+    check("a network failure is survivable", broken.update() is False)
+    check("and leaves nothing on the row", broken.text() == "")
+    adafruit_requests.fail = False
+
+    print("muni on the panel")
+    rig = harness.Rig()
+    rig.display.server_ready()
+    rig.display.refresh(False, [])
+    rig.display.set_transit("N: 17, 34, 45m")
+    rows = lit_rows(rig.renderer.pixels(rig.root_group))
+    row_xs = [x for y, row in rows.items() if y > 6 for x in row]
+    check("the countdown fits the panel", row_xs and max(row_xs) <= 63,
+          f"max x {max(row_xs) if row_xs else '-'}")
+    countdown = [y for y in rows if 23 <= y <= 30]
+    check("it sits on the bottom text row", bool(countdown), str(sorted(rows)))
+    check("it clears the last row for the status pixel",
+          rows.get(31) == [2], str(rows.get(31)))
+
+    rig.display.refresh(True, ["jimmie"])
+    on_air = lit_rows(rig.renderer.pixels(rig.root_group))
+    check("the names take the row back when someone is on air",
+          all(y <= 6 or y >= 8 for y in on_air) and 31 not in on_air)
+    names_xs = [x for y, row in on_air.items() if y >= 23 for x in row]
+    check("and the countdown is not drawn underneath them",
+          names_xs and max(names_xs) - min(names_xs) < 40,
+          f"{min(names_xs) if names_xs else '-'}..{max(names_xs) if names_xs else '-'}")
+
+    rig.display.refresh(False, [])
+    back = lit_rows(rig.renderer.pixels(rig.root_group))
+    check("going idle brings the countdown back",
+          any(23 <= y <= 30 for y in back), str(sorted(back)))
+    rig.display.set_transit("")
+    blanked = lit_rows(rig.renderer.pixels(rig.root_group))
+    check("an empty countdown leaves the row clear",
+          not any(23 <= y <= 30 for y in blanked), str(sorted(blanked)))
+
+
+def test_muni_stale_policy():
+    print("stale departures")
+    from clock import Clock
+    from info import Info
+    from muni import Muni
+    from weather import Weather
+
+    class FakeDisplay:
+        def __init__(self):
+            self.transit = []
+
+        def set_temperature(self, value):
+            pass
+
+        def set_time(self, text):
+            pass
+
+        def set_transit(self, text):
+            self.transit.append(text)
+
+    adafruit_requests.muni_minutes = [17.4, 34.2, 45.9]
+    display = FakeDisplay()
+    session = adafruit_requests.Session()
+    info = Info(display, Clock(socketpool.SocketPool()), Weather(session),
+                Muni(session, api_key="k", stop_code="13911", lines="N"))
+    info.start()
+    check("the first fetch reaches the display",
+          display.transit[-1] == "N: 17, 34, 45m", str(display.transit[-1]))
+
+    adafruit_requests.fail = True
+    info._next_muni = 0
+    info.tick()
+    check("a single failure keeps the countdown",
+          display.transit[-1].startswith("N: "), str(display.transit[-1]))
+
+    info._last_muni_ok = time.monotonic() - 1200
+    info._next_muni = 0
+    info.tick()
+    check("a long outage clears it", display.transit[-1] == "", str(display.transit[-1]))
+    adafruit_requests.fail = False
+
+    unconfigured = Info(display, Clock(socketpool.SocketPool()), Weather(session),
+                        Muni(session))
+    before = len(display.transit)
+    unconfigured.start()
+    unconfigured.tick()
+    check("an unconfigured stop is left alone", len(display.transit) == before)
+
+
 def strip_of(pixels, width=64, rows=range(0, 7)):
     return [pixels[y * width + x] for y in rows for x in range(width)]
 
@@ -281,6 +444,8 @@ def main():
     test_clock()
     test_weather()
     test_stale_policy()
+    test_muni()
+    test_muni_stale_policy()
     test_layout()
     test_end_to_end()
     print()

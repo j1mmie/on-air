@@ -22,6 +22,7 @@ RED   = panel(0xFF0000)
 
 TIME_COLOR  = panel(0x585858)
 NAMES_COLOR = 0x404040
+TRANSIT_COLOR = panel(0x1E5078)  # Muni metro blue, dimmed to match the strip
 
 # Temperature tints, coldest first: (upper bound in F, color)
 TEMP_BANDS = (
@@ -58,6 +59,18 @@ class Display:
             y=28,
         )
 
+        # Transit countdown, on the same row as the names: the names only
+        # appear when someone is on air, and this only when nobody is.
+        self._transit_label = label.Label(
+            names_font,
+            text="",
+            color=TRANSIT_COLOR,
+            x=0,
+            y=28,
+        )
+        self._transit_text = ""
+        self._on_air = False
+
         self._pixel_bmp = displayio.Bitmap(1, 1, 1)
         self._pixel_palette = displayio.Palette(1)
         self._pixel_palette[0] = AMBER
@@ -69,6 +82,7 @@ class Display:
 
         self._group = displayio.Group()
         self._group.append(self._names_label)
+        self._group.append(self._transit_label)
         self._group.append(self._pixel_tile)
 
         # Time and temperature live in the top strip, on air or not, so they
@@ -127,6 +141,8 @@ class Display:
             self._pixel_in_group = True
         self._names_label.text = " "
         self._scroll_active = False
+        self._on_air = False
+        self._apply_transit()
         self._display.refresh()
 
     def set_time(self, text: str) -> None:
@@ -145,7 +161,28 @@ class Display:
         self._temp_label.color = _temp_color(temp_f)
         self._display.refresh()
 
+    def set_transit(self, text) -> None:
+        """Next departures, e.g. 'N: 17, 34, 45m'. '' blanks the row."""
+        text = text or ""
+        if text == self._transit_text:
+            return
+        self._transit_text = text
+        if self._apply_transit():
+            self._display.refresh()
+
+    def _apply_transit(self) -> bool:
+        """Draw the countdown, or nothing while the names have the row."""
+        text = "" if self._on_air else self._transit_text
+        if text == self._transit_label.text:
+            return False
+        self._transit_label.text = text
+        width = self._transit_label.bounding_box[2] if text else 0
+        self._transit_label.x = max(0, (64 - width) // 2)
+        return True
+
     def refresh(self, is_on_air: bool, names: list) -> None:
+        self._on_air = is_on_air
+        self._apply_transit()
         if is_on_air:
             if self._circle is None:
                 self._circle = Circle(10, 15, 5, fill=0xFF0000)

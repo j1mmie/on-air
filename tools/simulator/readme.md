@@ -28,7 +28,7 @@ the hardware-specific modules are faked, in `fakes/`:
 | `framebufferio` | hands every `refresh()` to the renderer instead of the panel |
 | `wifi`, `socketpool` | a radio that connects instantly |
 | `adafruit_ntp` | a clock the scenes set to any time of day |
-| `adafruit_requests` | canned Open-Meteo / Zippopotam responses |
+| `adafruit_requests` | canned Open-Meteo / Zippopotam / 511 responses |
 | `adafruit_httpserver` | records routes so tests can call `/on` and `/off` directly |
 
 `renderer.py` walks the real displayio group through the real compositor, then
@@ -44,7 +44,13 @@ ON_AIR_SIM_LIVE=1 python tools/simulator/run.py --scene idle
 ```
 
 That makes `fakes/adafruit_requests.py` call the real endpoints over `urllib`,
-with whatever `LOCATION` is in your environment.
+with whatever `LOCATION` is in your environment. For 511 it also needs
+`MUNI_API_KEY` and `MUNI_STOP_CODE` set; mind the 60-requests-an-hour budget.
+
+The canned 511 response reproduces the two things that bite in practice - the
+UTF-8 BOM and `MonitoredStopVisit` collapsing to a bare object when there is
+only one visit - and `muni_siri_wrapper` toggles between 511's actual
+`ServiceDelivery`-at-the-top shape and the spec's `Siri` wrapper.
 
 ### Adding a scene
 
