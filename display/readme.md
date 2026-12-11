@@ -101,9 +101,14 @@ stock N    widened N
  X.X         X..X
 ```
 
-Only N was changed, so everything else still lines up on the 4px grid; a line
-of text containing one gains a single pixel of width. M has the same problem
-and the same fix if it ever matters.
+The space is also narrower, 2px instead of the monospaced 4. Every glyph in
+Tom Thumb is 3 columns in a 4-column cell, so a space on top of the cell's own
+blank column left a 6- to 7-pixel hole after a comma or a colon, which read as
+a gap between words rather than between numbers.
+
+Those are the only two changes, so everything else still lines up on the 4px
+grid. M has the same unreadable-diagonal problem as N did, and the same fix, if
+it ever matters.
 
 ### Changing the layout
 
