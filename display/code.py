@@ -1,8 +1,14 @@
+import os
+import ssl
 import wifi
+import adafruit_requests
 from display import Display
 from server import make_server
 from state import State
 from network import NetworkManager
+from clock import Clock
+from weather import Weather
+from info import Info
 
 display = Display()
 state = State()
@@ -14,6 +20,12 @@ class DisplayStatus:
     def start_countdown(self, d): display.start_countdown(d)
     def tick(self):               display.tick()
 
+def make_info(pool) -> Info:
+    session = adafruit_requests.Session(pool, ssl.create_default_context())
+    weather = Weather(session, zip_country=os.getenv("ZIP_COUNTRY") or "us")
+    clock = Clock(pool, tz_offset=os.getenv("TZ_OFFSET") or 0)
+    return Info(display, clock, weather)
+
 def on_connected(pool):
     try:
         server = make_server(pool, state, display)
@@ -23,6 +35,9 @@ def on_connected(pool):
     except Exception as e:
         print(f"Server error: {e}")
         return
+
+    info = make_info(pool)
+    info.start()
 
     while wifi.radio.connected:
         try:
@@ -37,6 +52,7 @@ def on_connected(pool):
                 print(f"TIMEOUT: {name} | active={state.active()}")
             display.refresh(state.is_on_air(), state.active())
 
+        info.tick()
         display.tick()
 
     print("WiFi lost")

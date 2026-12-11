@@ -1,2 +1,16 @@
 WIFI_SSID = "your-network-name"
 WIFI_PASSWORD = "your-password"
+
+# Where to read the temperature from, and which timezone the clock uses.
+# Pick ONE of the three forms below.
+LOCATION = "78701"              # US ZIP code
+# LOCATION = "Austin, Texas"    # city name, region optional
+# LATITUDE = "30.2672"          # exact coordinates (no lookup, most reliable)
+# LONGITUDE = "-97.7431"
+
+# Non-US ZIP codes: set the country too (ISO code, lowercase).
+# ZIP_COUNTRY = "ca"
+
+# Fallback UTC offset in hours, used only until the first weather fetch
+# succeeds (that fetch supplies the real offset, DST included).
+# TZ_OFFSET = "-6"
