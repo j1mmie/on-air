@@ -1,4 +1,11 @@
-"""Fake adafruit_httpserver: records routes so the harness can call them directly."""
+"""Fake adafruit_httpserver.
+
+Requests queued by the harness are dispatched from poll(), i.e. on the device
+loop's own thread, the same as the real server -- so tests see the real
+ordering rather than racing the loop.
+"""
+
+import time
 
 
 class Request:
@@ -19,6 +26,7 @@ class Server:
         self.pool = pool
         self.routes = {}
         self.started = False
+        self._pending = []
         Server.instance = self
 
     def route(self, path, *args, **kwargs):
@@ -31,8 +39,19 @@ class Server:
         self.started = True
 
     def poll(self):
-        return None
+        while self._pending:
+            path, query, done = self._pending.pop(0)
+            done.append(self.routes[path](Request(query)))
 
-    def call(self, path, **query):
-        """Harness helper: pretend a browser hit /on?name=jimmie"""
-        return self.routes[path](Request(query))
+    def call(self, path, timeout=5, **query):
+        """Harness helper: pretend a browser hit /on?name=jimmie and wait for it."""
+        if path not in self.routes:
+            raise KeyError(path)
+        done = []
+        self._pending.append((path, query, done))
+        deadline = time.monotonic() + timeout
+        while not done and time.monotonic() < deadline:
+            time.sleep(0.005)
+        if not done:
+            raise TimeoutError(f"{path} was never polled")
+        return done[0]

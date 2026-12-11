@@ -66,7 +66,7 @@ def boot(args):
 
 @scene("idle")
 def idle(args):
-    """Nobody on air: big clock, temperature underneath."""
+    """Nobody on air: just the top strip and the green status pixel."""
     rig = _rig()
     rig.display.server_ready()
     rig.display.refresh(False, [])

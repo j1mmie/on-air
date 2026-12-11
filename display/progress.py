@@ -19,7 +19,7 @@ class ProgressBar:
             self._bitmap,
             pixel_shader=self._palette,
             x=4,
-            y=2,
+            y=31,
         )
 
         self._in_group = False

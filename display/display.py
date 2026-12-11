@@ -20,16 +20,15 @@ AMBER = panel(0xFF8000)
 GREEN = panel(0x00FF00)
 RED   = panel(0xFF0000)
 
-TIME_COLOR  = panel(0xB0B0B0)
+TIME_COLOR  = panel(0x585858)
 NAMES_COLOR = 0x404040
-MINI_COLOR  = panel(0x585858)
 
-# Temperature tints, coldest first: (upper bound in F, bright, dim)
+# Temperature tints, coldest first: (upper bound in F, color)
 TEMP_BANDS = (
-    (32,  panel(0x66B2FF), panel(0x2A4A6E)),  # freezing - ice blue
-    (60,  panel(0x40E0D0), panel(0x1C5E58)),  # cool     - teal
-    (80,  panel(0x66DD66), panel(0x2A5E2A)),  # mild     - green
-    (999, panel(0xFF8C1A), panel(0x6E3C08)),  # hot      - amber
+    (32,  panel(0x2A4A6E)),  # freezing - ice blue
+    (60,  panel(0x1C5E58)),  # cool     - teal
+    (80,  panel(0x2A5E2A)),  # mild     - green
+    (999, panel(0x6E3C08)),  # hot      - amber
 )
 
 
@@ -56,13 +55,13 @@ class Display:
             text=" ",
             color=NAMES_COLOR,
             x=0,
-            y=27,
+            y=28,
         )
 
         self._pixel_bmp = displayio.Bitmap(1, 1, 1)
         self._pixel_palette = displayio.Palette(1)
         self._pixel_palette[0] = AMBER
-        self._pixel_tile = displayio.TileGrid(self._pixel_bmp, pixel_shader=self._pixel_palette, x=2, y=2)
+        self._pixel_tile = displayio.TileGrid(self._pixel_bmp, pixel_shader=self._pixel_palette, x=2, y=31)
         self._pixel_in_group = True
 
         self._circle = None
@@ -72,47 +71,24 @@ class Display:
         self._group.append(self._names_label)
         self._group.append(self._pixel_tile)
 
-        # Idle: big clock mid-screen, temperature underneath it.
-        self._idle_info = displayio.Group()
+        # Time and temperature live in the top strip, on air or not, so they
+        # never move when the badge appears.
         self._clock_label = label.Label(
-            terminalio.FONT,
+            names_font,
             text="--:--",
             color=TIME_COLOR,
-            scale=2,
-            anchor_point=(0.5, 0.5),
-            anchored_position=(32, 12),
+            anchor_point=(0.0, 0.5),
+            anchored_position=(1, 3),
         )
         self._temp_label = label.Label(
             names_font,
             text="",
             color=TEMP_BANDS[1][1],
-            anchor_point=(0.5, 0.5),
-            anchored_position=(32, 26),
-        )
-        self._idle_info.append(self._clock_label)
-        self._idle_info.append(self._temp_label)
-
-        # On air: same two readings, shrunk into the strip above the red dot.
-        self._mini_info = displayio.Group()
-        self._mini_clock_label = label.Label(
-            names_font,
-            text="--:--",
-            color=MINI_COLOR,
-            anchor_point=(0.0, 0.5),
-            anchored_position=(1, 3),
-        )
-        self._mini_temp_label = label.Label(
-            names_font,
-            text="",
-            color=MINI_COLOR,
             anchor_point=(1.0, 0.5),
             anchored_position=(62, 3),
         )
-        self._mini_info.append(self._mini_clock_label)
-        self._mini_info.append(self._mini_temp_label)
-
-        self._group.append(self._idle_info)
-        self._info_on_air = False
+        self._group.append(self._clock_label)
+        self._group.append(self._temp_label)
 
         self._display.root_group = self._group
 
@@ -158,7 +134,6 @@ class Display:
         if text == self._clock_label.text:
             return
         self._clock_label.text = text
-        self._mini_clock_label.text = text
         self._display.refresh()
 
     def set_temperature(self, temp_f) -> None:
@@ -166,19 +141,9 @@ class Display:
         text = "" if temp_f is None else "%d°F" % round(temp_f)
         if text == self._temp_label.text:
             return
-        bright, dim = _temp_colors(temp_f)
         self._temp_label.text = text
-        self._temp_label.color = bright
-        self._mini_temp_label.text = text
-        self._mini_temp_label.color = dim
+        self._temp_label.color = _temp_color(temp_f)
         self._display.refresh()
-
-    def _show_info(self, on_air: bool) -> None:
-        if on_air == self._info_on_air:
-            return
-        self._group.remove(self._idle_info if on_air else self._mini_info)
-        self._group.append(self._mini_info if on_air else self._idle_info)
-        self._info_on_air = on_air
 
     def refresh(self, is_on_air: bool, names: list) -> None:
         if is_on_air:
@@ -208,8 +173,6 @@ class Display:
                 self._group.append(self._pixel_tile)
                 self._pixel_in_group = True
 
-        self._show_info(is_on_air)
-
         text = ",".join(names)
         self._names_label.text = text or " "
         text_width = self._names_label.bounding_box[2]
@@ -234,10 +197,10 @@ class Display:
             self._display.refresh()
 
 
-def _temp_colors(temp_f):
+def _temp_color(temp_f):
     if temp_f is None:
-        return TEMP_BANDS[1][1], TEMP_BANDS[1][2]
-    for limit, bright, dim in TEMP_BANDS:
+        return TEMP_BANDS[1][1]
+    for limit, color in TEMP_BANDS:
         if temp_f < limit:
-            return bright, dim
-    return TEMP_BANDS[-1][1], TEMP_BANDS[-1][2]
+            return color
+    return TEMP_BANDS[-1][1]

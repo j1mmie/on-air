@@ -158,6 +158,10 @@ def test_stale_policy():
     adafruit_requests.fail = False
 
 
+def strip_of(pixels, width=64, rows=range(0, 7)):
+    return [pixels[y * width + x] for y in rows for x in range(width)]
+
+
 def test_layout():
     print("layout")
     rig = harness.Rig()
@@ -166,30 +170,45 @@ def test_layout():
     rig.display.set_time("12:38")
     rig.display.set_temperature(104)
 
-    rows = lit_rows(rig.renderer.pixels(rig.root_group))
+    idle_pixels = rig.renderer.pixels(rig.root_group)
+    rows = lit_rows(idle_pixels)
     xs = [x for row in rows.values() for x in row]
     check("idle: nothing clipped horizontally", 0 <= min(xs) and max(xs) <= 63,
           f"{min(xs)}..{max(xs)}")
-    clock_rows = [y for y in rows if 3 <= y <= 21]
-    temp_rows = [y for y in rows if y >= 22]
-    check("idle: clock and temperature do not touch",
-          bool(clock_rows) and bool(temp_rows) and min(temp_rows) - max(clock_rows) >= 2,
-          f"clock {clock_rows}, temp {temp_rows}")
+
+    strip = [y for y in rows if y <= 6]
+    check("idle: readings sit in the top strip", strip and max(strip) <= 5, str(strip))
+    corners = [x for y in strip for x in rows[y]]
+    check("idle: time left, temperature right", min(corners) <= 2 and max(corners) >= 60,
+          f"{min(corners)}..{max(corners)}")
+
+    below = {y: row for y, row in rows.items() if y > 6}
+    check("idle: status pixel is alone in the bottom-left",
+          below == {31: [2]}, str(below))
 
     rig.display.refresh(True, ["jimmie"])
-    rows = lit_rows(rig.renderer.pixels(rig.root_group))
-    strip = [y for y in rows if y <= 6]
-    badge = [y for y in rows if y >= 8]
-    check("on air: info strip stays in the top rows", strip and max(strip) <= 5, str(strip))
-    check("on air: badge still drawn below it", bool(badge))
-    widths = [x for y in strip for x in rows[y]]
-    check("on air: strip spans both corners", min(widths) <= 2 and max(widths) >= 60,
-          f"{min(widths)}..{max(widths)}")
+    on_air_pixels = rig.renderer.pixels(rig.root_group)
+    check("the strip is identical on air and idle",
+          strip_of(idle_pixels) == strip_of(on_air_pixels))
+
+    rows = lit_rows(on_air_pixels)
+    badge = [y for y in rows if 8 <= y <= 22]
+    names = [y for y in rows if y >= 23]
+    check("on air: badge sits below the strip", bool(badge), str(sorted(rows)))
+    check("on air: names below the badge, clear of the last row",
+          names and max(names) <= 30, str(names))
+    check("on air: status pixel is hidden", 31 not in rows)
 
     rig.display.set_temperature(None)
     rows = lit_rows(rig.renderer.pixels(rig.root_group))
-    strip = [y for y in rows if y <= 6]
-    check("on air: blank temperature leaves the clock", bool(strip))
+    check("on air: blank temperature leaves the clock", any(y <= 6 for y in rows))
+
+    rig.display.connecting()
+    rig.display.start_countdown(60)
+    rows = lit_rows(rig.renderer.pixels(rig.root_group))
+    check("connecting: progress dots stay out of the strip's way",
+          max(x for x in rows.get(31, [])) >= 4 and all(y <= 6 or y == 31 for y in rows),
+          str(sorted(rows)))
 
 
 def test_end_to_end():
@@ -237,22 +256,24 @@ def test_end_to_end():
         return lit_rows(renderer.pixels(module.display._display.root_group))
 
     idle = snapshot()
-    check("idle screen shows the clock", any(4 <= y <= 20 for y in idle))
-    check("idle screen shows a temperature", any(y >= 22 for y in idle))
+    check("idle screen shows the clock", any(y <= 6 and min(idle[y]) <= 2 for y in idle))
+    check("idle screen shows a temperature",
+          any(y <= 6 and max(idle[y]) >= 60 for y in idle))
 
     server.call("/on", name="jimmie")
     time.sleep(0.2)
     live = snapshot()
     check("/on lights the badge", any(8 <= y <= 20 for y in live))
-    check("/on keeps the clock in the top strip", any(y <= 5 for y in live))
+    check("/on keeps the readings in the top strip", any(y <= 5 for y in live))
     check("/on is recorded in state", module.state.active() == ["jimmie"])
 
     server.call("/off", name="jimmie")
     time.sleep(0.2)
     check("/off clears state", module.state.active() == [])
     back = snapshot()
-    check("/off returns to the big clock", any(4 <= y <= 20 for y in back) and
-          any(y >= 22 for y in back))
+    check("/off clears the badge but keeps the readings",
+          any(y <= 6 for y in back) and not any(8 <= y <= 25 for y in back),
+          str(sorted(back)))
     check("the loop is still running", thread.is_alive() and not error, str(error))
 
 
