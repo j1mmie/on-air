@@ -10,8 +10,9 @@
 A top strip carries the time (12-hour, no am/pm) on the left and the current
 temperature in Fahrenheit on the right. It is drawn the same way whether or not
 anyone is on air, so the readings never move. Below it: the red dot, "On Air"
-and the names, as before. The status pixel and the connect-progress dots sit on
-the bottom row, out of the strip's way.
+and the names, as before. The connect-progress dots sit on the left of the
+bottom row and the status pixel in its bottom-right corner, out of the strip's
+way and clear of the departures.
 
 While nobody is on air, the bottom text row shows the next few departures from
 one transit stop - `N: 17, 34, 45m`. It is the row the names use, so it gives

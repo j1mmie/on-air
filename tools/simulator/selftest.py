@@ -253,7 +253,7 @@ def test_muni():
     countdown = [y for y in rows if 23 <= y <= 30]
     check("it sits on the bottom text row", bool(countdown), str(sorted(rows)))
     check("it clears the last row for the status pixel",
-          rows.get(31) == [2], str(rows.get(31)))
+          rows.get(31) == [61], str(rows.get(31)))
 
     rig.display.refresh(True, ["jimmie"])
     on_air = lit_rows(rig.renderer.pixels(rig.root_group))
@@ -348,8 +348,8 @@ def test_layout():
           f"{min(corners)}..{max(corners)}")
 
     below = {y: row for y, row in rows.items() if y > 6}
-    check("idle: status pixel is alone in the bottom-left",
-          below == {31: [2]}, str(below))
+    check("idle: status pixel is alone in the bottom-right",
+          below == {31: [61]}, str(below))
 
     rig.display.refresh(True, ["jimmie"])
     on_air_pixels = rig.renderer.pixels(rig.root_group)

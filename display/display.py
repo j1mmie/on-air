@@ -74,7 +74,9 @@ class Display:
         self._pixel_bmp = displayio.Bitmap(1, 1, 1)
         self._pixel_palette = displayio.Palette(1)
         self._pixel_palette[0] = AMBER
-        self._pixel_tile = displayio.TileGrid(self._pixel_bmp, pixel_shader=self._pixel_palette, x=2, y=31)
+        # Bottom right, mirroring the 2px margin the connect dots leave on the
+        # left - and out from under the departures row, which starts at x=1.
+        self._pixel_tile = displayio.TileGrid(self._pixel_bmp, pixel_shader=self._pixel_palette, x=61, y=31)
         self._pixel_in_group = True
 
         self._circle = None
