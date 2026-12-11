@@ -56,7 +56,7 @@ class Display:
             text=" ",
             color=NAMES_COLOR,
             x=0,
-            y=26,
+            y=27,
         )
 
         self._pixel_bmp = displayio.Bitmap(1, 1, 1)
