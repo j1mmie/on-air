@@ -1,9 +1,20 @@
 ### Device setup
 
 1. Plug in device, ensure CIRCUITPY drive appears
-2. Install libs with `circup install adafruit_display_text adafruit_display_shapes adafruit_httpserver adafruit_bitmap_font adafruit_requests adafruit_connection_manager adafruit_ntp`
-3. Copy all .py files to CIRCUITPY drive, and fonts folder
-4. Create settings.toml from settings.template.toml: WiFi credentials, plus a location for the clock and temperature
+2. Create settings.toml on the drive from settings.template.toml: WiFi credentials, plus a location for the clock and temperature
+3. Run `python tools/deploy.py`
+
+The deploy script finds the board and checks it is the MatrixPortal S3 before
+going further. It compiles the modules to `.mpy` with the mpy-cross that matches
+the board's CircuitPython (downloaded from Adafruit the first time, after
+asking), and lists every file it will add, replace or delete. It writes nothing
+until you say yes; answer `d` at that prompt to see the diffs first. It backs up
+anything it replaces to `.deploy/backups/`, reads every file back to verify, and
+offers to install any missing libraries with circup. It never writes
+settings.toml, but it warns if WiFi or the location is missing. `--dry-run`
+stops after the plan, and `--no-compile` copies `.py` source instead.
+
+The libraries, if installing by hand: `circup install adafruit_display_text adafruit_display_shapes adafruit_httpserver adafruit_bitmap_font adafruit_requests adafruit_connection_manager adafruit_ntp`
 
 ### What it shows
 
