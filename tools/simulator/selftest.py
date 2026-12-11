@@ -52,11 +52,11 @@ def test_clock():
 
     clock = Clock(socketpool.SocketPool())
     cases = [
-        (datetime(2026, 12, 11, 9, 40), "9:40"),
-        (datetime(2026, 12, 11, 0, 5), "12:05"),
-        (datetime(2026, 12, 11, 12, 0), "12:00"),
-        (datetime(2026, 12, 11, 13, 7), "1:07"),
-        (datetime(2026, 12, 11, 23, 59), "11:59"),
+        (datetime(2026, 12, 11, 9, 40), "9:40am"),
+        (datetime(2026, 12, 11, 0, 5), "12:05am"),
+        (datetime(2026, 12, 11, 12, 0), "12:00pm"),
+        (datetime(2026, 12, 11, 13, 7), "1:07pm"),
+        (datetime(2026, 12, 11, 23, 59), "11:59pm"),
     ]
     for moment, expected in cases:
         adafruit_ntp.reset(moment, advance=False)
@@ -65,9 +65,9 @@ def test_clock():
 
     adafruit_ntp.reset(datetime(2026, 12, 11, 9, 40), advance=False)
     synced = Clock(socketpool.SocketPool())
-    check("syncs once", synced.text() == "9:40")
+    check("syncs once", synced.text() == "9:40am")
     adafruit_ntp.fail = True
-    check("a synced clock coasts through an NTP outage", synced.text() == "9:40")
+    check("a synced clock coasts through an NTP outage", synced.text() == "9:40am")
 
     cold = Clock(socketpool.SocketPool())
     check("a clock that never synced shows --:--", cold.text() == "--:--")
@@ -80,7 +80,7 @@ def test_clock():
     adafruit_ntp.fail = False
     check("backoff holds until it expires", cold.text() == "--:--")
     cold._retry_at = 0
-    check("it recovers once the backoff expires", cold.text() == "9:40")
+    check("it recovers once the backoff expires", cold.text() == "9:40am")
     adafruit_ntp.reset(datetime(2026, 12, 11, 9, 40), advance=False)
 
 
@@ -332,7 +332,7 @@ def test_layout():
     rig = harness.Rig()
     rig.display.server_ready()
     rig.display.refresh(False, [])
-    rig.display.set_time("12:38")
+    rig.display.set_time("12:38pm")
     rig.display.set_temperature(104)
 
     idle_pixels = rig.renderer.pixels(rig.root_group)

@@ -13,7 +13,7 @@ _SERVERS = ("0.adafruit.pool.ntp.org", "1.adafruit.pool.ntp.org", "time.cloudfla
 
 
 class Clock:
-    """Wall-clock time from NTP, formatted the American way: 9:40, 12:05.
+    """Wall-clock time from NTP, formatted the American way: 9:40am, 12:05pm.
 
     Once it has heard from a server it keeps running off time.monotonic(), so
     losing the network stops the clock updating, not the clock itself.
@@ -84,12 +84,13 @@ class Clock:
         return self._synced
 
     def text(self) -> str:
-        """'9:40' in 12-hour time, or '--:--' before the first sync."""
+        """'9:40am' in 12-hour time, or '--:--' before the first sync."""
         now = self.struct_time()
         if now is None:
             return "--:--"
         hour = now.tm_hour % 12 or 12
-        return f"{hour}:{now.tm_min:02d}"
+        suffix = "am" if now.tm_hour < 12 else "pm"
+        return f"{hour}:{now.tm_min:02d}{suffix}"
 
 
 def to_float(value, default):

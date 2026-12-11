@@ -7,7 +7,7 @@
 
 ### What it shows
 
-A top strip carries the time (12-hour, no am/pm) on the left and the current
+A top strip carries the time (12-hour, `5:40pm`) on the left and the current
 temperature in Fahrenheit on the right. It is drawn the same way whether or not
 anyone is on air, so the readings never move. Below it: the red dot, "On Air"
 and the names, as before. The connect-progress dots sit on the left of the
@@ -89,27 +89,31 @@ cannot inflate, and the JSON body starts with a UTF-8 BOM that trips
 
 ### The font
 
-`fonts/tom-thumb.bdf` is the stock 3x5 Tom Thumb with one glyph changed: **N**
-is 4 columns wide (5 including the gap) instead of 3. At 3 columns the
-diagonal has nowhere to go, so the stock N is a solid block that reads as an M:
+`fonts/tom-thumb.bdf` is the stock 3x5 Tom Thumb with two glyphs widened and
+the space narrowed. **N** is 4 columns instead of 3: at 3 columns the diagonal
+has nowhere to go, so the stock N is a solid block that reads as an M.
+
+**m** is 5 columns, which is the narrowest an m can be and still show two
+humps hanging off a bar - at 3 it is 11 lit pixels out of 12, a solid block.
+It earns its width on the clock's `am`/`pm` and the departures' trailing `m`:
 
 ```
-stock N    widened N
- X.X         X..X
- XXX         XX.X
- XXX         X.XX
- XXX         X..X
+stock N    widened N      stock m    widened m
+ X.X         X..X           XXX        XXXXX
+ XXX         XX.X           XXX        X.X.X
+ XXX         X.XX           XXX        X.X.X
+ XXX         X..X           X.X        X.X.X
  X.X         X..X
 ```
 
-The space is also narrower, 2px instead of the monospaced 4. Every glyph in
+The space is narrower too, 2px instead of the monospaced 4. Every glyph in
 Tom Thumb is 3 columns in a 4-column cell, so a space on top of the cell's own
 blank column left a 6- to 7-pixel hole after a comma or a colon, which read as
 a gap between words rather than between numbers.
 
-Those are the only two changes, so everything else still lines up on the 4px
-grid. M has the same unreadable-diagonal problem as N did, and the same fix, if
-it ever matters.
+Those are the only three changes, so everything else still lines up on the 4px
+grid. Uppercase M has the same unreadable-diagonal problem as N did, and the
+same fix, if it ever matters.
 
 ### Changing the layout
 
