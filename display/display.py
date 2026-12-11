@@ -56,7 +56,7 @@ class Display:
             text=" ",
             color=NAMES_COLOR,
             x=0,
-            y=25,
+            y=26,
         )
 
         self._pixel_bmp = displayio.Bitmap(1, 1, 1)
@@ -183,7 +183,7 @@ class Display:
     def refresh(self, is_on_air: bool, names: list) -> None:
         if is_on_air:
             if self._circle is None:
-                self._circle = Circle(10, 13, 5, fill=0xFF0000)
+                self._circle = Circle(10, 15, 5, fill=0xFF0000)
                 self._group.append(self._circle)
             if self._status_label is None:
                 self._status_label = label.Label(
@@ -191,7 +191,7 @@ class Display:
                     text="On Air",
                     color=0xFFFFFF,
                     anchor_point=(0, 0.5),
-                    anchored_position=(20, 14),
+                    anchored_position=(20, 16),
                 )
                 self._group.append(self._status_label)
             if self._pixel_in_group:
