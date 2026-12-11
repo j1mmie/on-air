@@ -96,12 +96,15 @@ class Display:
             anchor_point=(0.0, 0.5),
             anchored_position=(1, 3),
         )
+        # Both readings sit 1px in from their edge. The label's box takes in
+        # the blank column every glyph carries on its right, so anchoring the
+        # box at the panel's far edge leaves exactly that 1px gap after the F.
         self._temp_label = label.Label(
             names_font,
             text="",
             color=TEMP_BANDS[1][1],
             anchor_point=(1.0, 0.5),
-            anchored_position=(62, 3),
+            anchored_position=(64, 3),
         )
         self._group.append(self._clock_label)
         self._group.append(self._temp_label)

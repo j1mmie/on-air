@@ -344,8 +344,14 @@ def test_layout():
     strip = [y for y in rows if y <= 6]
     check("idle: readings sit in the top strip", strip and max(strip) <= 5, str(strip))
     corners = [x for y in strip for x in rows[y]]
-    check("idle: time left, temperature right", min(corners) <= 2 and max(corners) >= 60,
-          f"{min(corners)}..{max(corners)}")
+    check("idle: time and temperature each sit 1px in from their edge",
+          min(corners) == 1 and max(corners) == 62, f"{min(corners)}..{max(corners)}")
+    for temp in (7, -5, 50):
+        rig.display.set_temperature(temp)
+        right = max(x for y, row in lit_rows(rig.renderer.pixels(rig.root_group)).items()
+                    if y <= 6 for x in row)
+        check(f"{temp}F ends 1px from the right edge", right == 62, str(right))
+    rig.display.set_temperature(104)
 
     below = {y: row for y, row in rows.items() if y > 6}
     check("idle: status pixel is alone in the bottom-right",
