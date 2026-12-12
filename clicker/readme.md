@@ -4,5 +4,5 @@ In CHROME: Setup device at https://circuitpython.org/board/adafruit_qtpy_esp32s3
 
 Then:
 1. Copy code.py to device
-2. Copy shared/network.py to device
+2. Copy shared/network.py to device root
 3. Run `circup install neopixel adafruit_requests` to install dependencies 
