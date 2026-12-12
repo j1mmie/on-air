@@ -478,6 +478,59 @@ def test_layout():
           str(sorted(rows)))
 
 
+def test_status_pixel():
+    print("status pixel")
+    real_monotonic = time.monotonic
+    skew = [0.0]
+    time.monotonic = lambda: real_monotonic() + skew[0]
+    try:
+        rig = harness.Rig()
+
+        def pixel():
+            return rig.renderer.pixels(rig.root_group)[31 * 64 + 61]
+
+        def later(seconds):
+            skew[0] += seconds
+            rig.display.tick()
+
+        rig.display.connecting()
+        later(60)
+        check("amber stays lit while connecting", pixel() == (0xFF, 0x80, 0), str(pixel()))
+
+        rig.display.server_ready()
+        check("green lights when the server is up", pixel() == (0, 0xFF, 0), str(pixel()))
+        later(2.5)
+        check("green is still lit at 2.5s", pixel() == (0, 0xFF, 0), str(pixel()))
+        later(1)
+        check("green goes out after 3s", pixel() == (0, 0, 0), str(pixel()))
+        rig.display.refresh(True, ["jimmie"])
+        rig.display.refresh(False, [])
+        check("and stays out after someone goes on and off air", pixel() == (0, 0, 0),
+              str(pixel()))
+
+        rig.display.server_ready()
+        rig.display.refresh(True, ["jimmie"])
+        later(5)
+        rig.display.refresh(False, [])
+        check("green that times out on air stays out afterwards", pixel() == (0, 0, 0),
+              str(pixel()))
+
+        rig.display.server_ready()
+        rig.display.show_error()
+        later(60)
+        check("red stays lit", pixel() == (0xFF, 0, 0), str(pixel()))
+        rig.display.refresh(True, ["jimmie"])
+        rig.display.refresh(False, [])
+        check("and comes back after someone goes on and off air", pixel() == (0xFF, 0, 0),
+              str(pixel()))
+
+        rig.display.connecting()
+        later(60)
+        check("amber after red stays lit", pixel() == (0xFF, 0x80, 0), str(pixel()))
+    finally:
+        time.monotonic = real_monotonic
+
+
 def test_end_to_end():
     print("end to end (code.py)")
     frames = []
@@ -551,6 +604,7 @@ def main():
     test_muni()
     test_muni_stale_policy()
     test_layout()
+    test_status_pixel()
     test_end_to_end()
     print()
     if failures:

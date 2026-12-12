@@ -28,6 +28,10 @@ AMBER = panel(0xFF8000)
 GREEN = panel(0x00FF00)
 RED   = panel(0xFF0000)
 
+# Green only confirms the server came up, so it goes out after this long.
+# Amber (connecting) and red (error) stay lit for as long as they apply.
+GREEN_SECONDS = 3
+
 # Brightness of the time and temperature, relative to the colors below. The
 # panel's own brightness setting is only on or off, so dimming happens here.
 STRIP_LEVEL = 0.5
@@ -162,6 +166,10 @@ class Display:
         # left - and out from under the departures row, which starts at x=1.
         self._pixel_tile = displayio.TileGrid(self._pixel_bmp, pixel_shader=self._pixel_palette, x=61, y=31)
         self._pixel_in_group = True
+        # Whether the status wants the pixel lit (on air hides it regardless),
+        # and when a green pixel should go out.
+        self._pixel_lit = True
+        self._pixel_out_at = None
 
         self._circle = None
         self._status_label = None
@@ -207,7 +215,7 @@ class Display:
         self._progress_bar = ProgressBar(self._group)
 
     def connecting(self) -> None:
-        self._pixel_palette[0] = AMBER
+        self._set_status(AMBER)
         self._progress_bar.stop()
         self.refresh(False, [])
 
@@ -217,10 +225,9 @@ class Display:
 
     def server_ready(self) -> None:
         self._progress_bar.stop()
-        self._pixel_palette[0] = GREEN
-        if not self._pixel_in_group:
-            self._group.append(self._pixel_tile)
-            self._pixel_in_group = True
+        self._set_status(GREEN)
+        self._pixel_out_at = time.monotonic() + GREEN_SECONDS
+        self._show_pixel(not self._on_air)
         self._display.refresh()
 
     def show_error(self) -> None:
@@ -230,10 +237,8 @@ class Display:
         if self._status_label is not None:
             self._group.remove(self._status_label)
             self._status_label = None
-        self._pixel_palette[0] = RED
-        if not self._pixel_in_group:
-            self._group.append(self._pixel_tile)
-            self._pixel_in_group = True
+        self._set_status(RED)
+        self._show_pixel(True)
         self._names_label.text = " "
         self._scroll_active = False
         self._on_air = False
@@ -312,9 +317,7 @@ class Display:
                     anchored_position=(20, 16),
                 )
                 self._group.append(self._status_label)
-            if self._pixel_in_group:
-                self._group.remove(self._pixel_tile)
-                self._pixel_in_group = False
+            self._show_pixel(False)
         else:
             if self._circle is not None:
                 self._group.remove(self._circle)
@@ -322,9 +325,7 @@ class Display:
             if self._status_label is not None:
                 self._group.remove(self._status_label)
                 self._status_label = None
-            if not self._pixel_in_group:
-                self._group.append(self._pixel_tile)
-                self._pixel_in_group = True
+            self._show_pixel(self._pixel_lit)
 
         text = ",".join(names)
         self._names_label.text = text or " "
@@ -346,8 +347,28 @@ class Display:
                 needs_refresh = True
         if self._progress_bar.tick():
             needs_refresh = True
+        if self._pixel_out_at is not None and time.monotonic() >= self._pixel_out_at:
+            self._pixel_out_at = None
+            self._pixel_lit = False
+            if self._pixel_in_group:
+                self._show_pixel(False)
+                needs_refresh = True
         if needs_refresh:
             self._display.refresh()
+
+    def _set_status(self, color) -> None:
+        """Light the status pixel in color; only green has a timer on it."""
+        self._pixel_palette[0] = color
+        self._pixel_lit = True
+        self._pixel_out_at = None
+
+    def _show_pixel(self, visible: bool) -> None:
+        if visible and not self._pixel_in_group:
+            self._group.append(self._pixel_tile)
+            self._pixel_in_group = True
+        elif not visible and self._pixel_in_group:
+            self._group.remove(self._pixel_tile)
+            self._pixel_in_group = False
 
 
 def _icon_grid():
