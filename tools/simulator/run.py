@@ -34,7 +34,8 @@ def _rig(settings=None):
 
 
 def _info(rig, now=None, temp_f=41.0, offset_seconds=-21600, weather_fails=False,
-          muni=False, muni_minutes=None):
+          muni=False, muni_minutes=None, weather_code=0, is_day=1,
+          wind_mph=6.0, gust_mph=12.0):
     """Build the real Info/Clock/Weather/Muni stack on top of the fakes."""
     import adafruit_ntp
     import adafruit_requests
@@ -47,6 +48,10 @@ def _info(rig, now=None, temp_f=41.0, offset_seconds=-21600, weather_fails=False
     adafruit_ntp.fake_now = now
     adafruit_ntp.reset(now)
     adafruit_requests.temperature_f = temp_f
+    adafruit_requests.weather_code = weather_code
+    adafruit_requests.is_day = is_day
+    adafruit_requests.wind_mph = wind_mph
+    adafruit_requests.gust_mph = gust_mph
     adafruit_requests.utc_offset_seconds = offset_seconds
     adafruit_requests.fail = weather_fails
     adafruit_requests.muni_minutes = (
@@ -84,13 +89,54 @@ def idle(args):
     return rig
 
 
+@scene("idle-cloud")
+def idle_cloud(args):
+    """Overcast."""
+    rig = _rig()
+    rig.display.server_ready()
+    rig.display.refresh(False, [])
+    _info(rig, now=datetime(2026, 12, 11, 11, 15), temp_f=52.0, weather_code=3)
+    return rig
+
+
+@scene("idle-rain")
+def idle_rain(args):
+    """Raining."""
+    rig = _rig()
+    rig.display.server_ready()
+    rig.display.refresh(False, [])
+    _info(rig, now=datetime(2026, 12, 11, 16, 50), temp_f=48.0, weather_code=63)
+    return rig
+
+
+@scene("idle-wind")
+def idle_wind(args):
+    """Clear but blowing a gale: the wind beats the sun."""
+    rig = _rig()
+    rig.display.server_ready()
+    rig.display.refresh(False, [])
+    _info(rig, now=datetime(2026, 12, 11, 15, 20), temp_f=61.0, wind_mph=24.0, gust_mph=38.0)
+    return rig
+
+
+@scene("idle-night")
+def idle_night(args):
+    """A clear night: the moon stands in for the sun."""
+    rig = _rig()
+    rig.display.server_ready()
+    rig.display.refresh(False, [])
+    _info(rig, now=datetime(2026, 12, 11, 22, 30), temp_f=44.0, is_day=0)
+    return rig
+
+
 @scene("idle-muni")
 def idle_muni(args):
     """Idle, with the next three inbound N Judahs on the bottom row."""
     rig = _rig()
     rig.display.server_ready()
     rig.display.refresh(False, [])
-    _info(rig, now=datetime(2026, 12, 11, 17, 40), temp_f=54.0, muni=True)
+    _info(rig, now=datetime(2026, 12, 11, 17, 40), temp_f=54.0, muni=True,
+          weather_code=61, is_day=0)
     return rig
 
 
@@ -139,7 +185,7 @@ def idle_widest(args):
     rig = _rig()
     rig.display.server_ready()
     rig.display.refresh(False, [])
-    _info(rig, now=datetime(2026, 8, 18, 12, 38), temp_f=104.0)
+    _info(rig, now=datetime(2026, 8, 18, 12, 38), temp_f=104.0, weather_code=3)
     return rig
 
 

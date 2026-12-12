@@ -58,7 +58,7 @@ class Info:
             self._last_weather_ok = now
             if self._weather.utc_offset_hours is not None:
                 self._clock.set_tz_offset(self._weather.utc_offset_hours)
-            self._display.set_temperature(self._weather.temp_f)
+            self._display.set_temperature(self._weather.temp_f, self._weather.icon)
             self._next_weather = now + _WEATHER_INTERVAL
             return
 

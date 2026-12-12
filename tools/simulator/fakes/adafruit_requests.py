@@ -16,6 +16,10 @@ LIVE = os.environ.get("ON_AIR_SIM_LIVE") == "1"
 
 # Knobs the harness pokes at.
 temperature_f = 41.0
+weather_code = 0             # WMO code: 0 clear, 3 overcast, 61 rain
+is_day = 1
+wind_mph = 6.0
+gust_mph = 12.0
 utc_offset_seconds = -21600  # America/Chicago in winter
 fail = False
 requested = []
@@ -149,9 +153,13 @@ def _canned(url):
             "longitude": -97.75,
             "utc_offset_seconds": utc_offset_seconds,
             "timezone": "America/Chicago",
-            "current_units": {"temperature_2m": "°F"},
+            "current_units": {"temperature_2m": "°F", "weather_code": "wmo code",
+                              "is_day": "", "wind_speed_10m": "mp/h",
+                              "wind_gusts_10m": "mp/h"},
             "current": {"time": "2026-12-11T09:30", "interval": 900,
-                        "temperature_2m": temperature_f},
+                        "temperature_2m": temperature_f,
+                        "weather_code": weather_code, "is_day": is_day,
+                        "wind_speed_10m": wind_mph, "wind_gusts_10m": gust_mph},
         }
     raise OSError(f"fake requests: no canned response for {url}")
 

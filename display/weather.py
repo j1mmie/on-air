@@ -6,6 +6,12 @@ _FORECAST = "https://api.open-meteo.com/v1/forecast"
 _GEOCODE = "https://geocoding-api.open-meteo.com/v1/search"
 _ZIP = "https://api.zippopotam.us"
 
+# When the wind icon takes over from sun, moon or cloud. The NWS calls 20-30
+# mph sustained "windy"; gusts of 35 are a gusty day even when the average is
+# lower. Rain still wins: it is the one you would dress for.
+WINDY_MPH = 20
+WINDY_GUST_MPH = 35
+
 _TIMEOUT = 10
 _SAFE = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.~"
 
@@ -26,6 +32,7 @@ class Weather:
         self._lon = None
         self._place = None
         self.temp_f = None
+        self.icon = None  # 'sun', 'moon', 'cloud', 'rain', 'wind', or None if unknown
         self.utc_offset_hours = None
 
     @property
@@ -45,14 +52,20 @@ class Weather:
                 return False
             url = (
                 f"{_FORECAST}?latitude={self._lat}&longitude={self._lon}"
-                "&current=temperature_2m&temperature_unit=fahrenheit&timezone=auto"
+                "&current=temperature_2m,weather_code,is_day,wind_speed_10m,wind_gusts_10m"
+                "&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=auto"
             )
             data = self._get_json(url)
-            self.temp_f = float(data["current"]["temperature_2m"])
+            current = data["current"]
+            self.temp_f = float(current["temperature_2m"])
+            wind = current.get("wind_speed_10m")
+            gusts = current.get("wind_gusts_10m")
+            self.icon = _icon(current.get("weather_code"), current.get("is_day"), wind, gusts)
             offset = data.get("utc_offset_seconds")
             if offset is not None:
                 self.utc_offset_hours = float(offset) / 3600.0
-            print(f"WEATHER: {self.temp_f:.0f}F at {self._place}, UTC offset {self.utc_offset_hours}")
+            print(f"WEATHER: {self.temp_f:.0f}F, {self.icon}, wind {wind} gusting {gusts} mph"
+                  f" at {self._place}, UTC offset {self.utc_offset_hours}")
             return True
         except Exception as e:
             print(f"Weather error: {e}")
@@ -108,6 +121,36 @@ class Weather:
     def _get_json(self, url):
         with self._session.get(url, timeout=_TIMEOUT) as response:
             return response.json()
+
+
+def _icon(code, is_day, wind_mph=None, gust_mph=None):
+    """Open-Meteo's current conditions as one of the display's icons.
+
+    WMO codes 51-67 are drizzle and rain, freezing included; 80-82 showers;
+    95-99 thunderstorms. Those show rain whatever the wind. Otherwise a windy
+    reading shows the wind, then 0-1 (clear or mainly clear) the sun or moon,
+    and everything else - partly cloudy, overcast, fog, snow - the cloud.
+    """
+    try:
+        code = int(code)
+    except (TypeError, ValueError):
+        code = None
+    if code is not None and (51 <= code <= 67 or 80 <= code <= 82 or code >= 95):
+        return "rain"
+    if _at_least(wind_mph, WINDY_MPH) or _at_least(gust_mph, WINDY_GUST_MPH):
+        return "wind"
+    if code is None:
+        return None
+    if code <= 1:
+        return "moon" if is_day == 0 else "sun"
+    return "cloud"
+
+
+def _at_least(value, limit) -> bool:
+    try:
+        return float(value) >= limit
+    except (TypeError, ValueError):
+        return False
 
 
 def _best_match(results, region):

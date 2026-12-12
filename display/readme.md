@@ -19,7 +19,8 @@ The libraries, if installing by hand: `circup install adafruit_display_text adaf
 ### What it shows
 
 A top strip carries the time (12-hour, `5:40pm`) on the left and the current
-temperature in Fahrenheit on the right. It is drawn the same way whether or not
+temperature in Fahrenheit on the right, with a small weather icon just left of
+it. It is drawn the same way whether or not
 anyone is on air, so the readings never move. Below it: the red dot, "On Air"
 and the names, as before. The connect-progress dots sit on the left of the
 bottom row and the status pixel in its bottom-right corner, out of the strip's
@@ -42,6 +43,13 @@ no account - refreshed every 10 minutes. The location can be given as a US ZIP
 code, a city name, or exact coordinates. ZIP codes are resolved through
 [Zippopotam](https://zippopotam.us), city names through Open-Meteo's geocoder;
 coordinates need no lookup at all and are the most reliable.
+
+The same request returns Open-Meteo's weather code and wind, which pick the
+icon: rain for drizzle, rain, showers and thunderstorms; otherwise wind streaks
+when it is blowing 20 mph or gusting 35 (`WINDY_MPH`, `WINDY_GUST_MPH` in
+`weather.py`); otherwise a sun for clear skies (a moon after dark), and a
+cloud for everything else - partly cloudy, overcast, fog and snow. The icons are pixel art in `display.py` (`ICONS`), drawn at the
+strip's brightness, so `STRIP_LEVEL` dims them along with the readings.
 
 A failed fetch keeps the last reading on screen for half an hour before
 blanking it, and a clock that has never reached a server shows `--:--`.

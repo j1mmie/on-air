@@ -115,6 +115,38 @@ def test_weather():
     check("lat/lon counts as configured", coords.configured)
     check("lat/lon lookup", coords.update())
 
+    from weather import _icon
+
+    for code, day, expected in [
+        (0, 1, "sun"), (1, 1, "sun"), (0, 0, "moon"), (2, 1, "cloud"), (3, 0, "cloud"),
+        (45, 1, "cloud"), (53, 1, "rain"), (61, 1, "rain"), (67, 0, "rain"),
+        (73, 1, "cloud"), (81, 1, "rain"), (95, 1, "rain"), (None, 1, None),
+    ]:
+        got = _icon(code, day)
+        check(f"weather code {code} ({'day' if day else 'night'}) shows {expected}",
+              got == expected, str(got))
+
+    for code, wind, gust, expected in [
+        (0, 19.9, 34.9, "sun"), (0, 20, 25, "wind"), (3, 12, 35, "wind"),
+        (0, None, 40, "wind"), (61, 30, 50, "rain"), (95, 30, 50, "rain"),
+        (None, 25, None, "wind"), (2, "bad", None, "cloud"),
+    ]:
+        got = _icon(code, 1, wind, gust)
+        check(f"code {code}, wind {wind} gusting {gust} shows {expected}",
+              got == expected, str(got))
+
+    adafruit_requests.weather_code = 61
+    rainy = Weather(session)
+    check("the weather code comes back as an icon", rainy.update() and rainy.icon == "rain",
+          str(rainy.icon))
+    adafruit_requests.weather_code = 0
+
+    adafruit_requests.wind_mph, adafruit_requests.gust_mph = 22.0, 31.0
+    windy = Weather(session)
+    check("wind speed comes back as the wind icon", windy.update() and windy.icon == "wind",
+          str(windy.icon))
+    adafruit_requests.wind_mph, adafruit_requests.gust_mph = 6.0, 12.0
+
     adafruit_requests.fail = True
     broken = Weather(session)
     check("network failure is survivable", broken.update() is False)
@@ -134,7 +166,7 @@ def test_stale_policy():
         def __init__(self):
             self.temps = []
 
-        def set_temperature(self, value):
+        def set_temperature(self, value, icon=None):
             self.temps.append(value)
 
         def set_time(self, text):
@@ -285,7 +317,7 @@ def test_muni_stale_policy():
         def __init__(self):
             self.transit = []
 
-        def set_temperature(self, value):
+        def set_temperature(self, value, icon=None):
             pass
 
         def set_time(self, text):
@@ -342,7 +374,27 @@ def test_layout():
           f"{min(xs)}..{max(xs)}")
 
     strip = [y for y in rows if y <= 6]
-    check("idle: readings sit in the top strip", strip and max(strip) <= 5, str(strip))
+    check("idle: readings sit in the top strip", strip and max(strip) <= 6, str(strip))
+
+    def ink_rows(pixels, columns):
+        return sorted({y for y in range(8) for x in columns if any(pixels[y * 64 + x])})
+
+    for time_text in ("9:40am", "12:38pm", "1:07pm", "11:59am", "10:05pm"):
+        rig.display.set_time(time_text)
+        clock = ink_rows(rig.renderer.pixels(rig.root_group), range(0, 32))
+        expected = list(range(1, 7 if "p" in time_text else 6))
+        check(f"{time_text}: digits on rows 1-5, 1px below the top edge",
+              clock == expected, str(clock))
+    rig.display.set_time("--:--")
+    dashes = ink_rows(rig.renderer.pixels(rig.root_group), range(0, 32))
+    check("--:-- sits on the same baseline", dashes and min(dashes) >= 1 and max(dashes) <= 5,
+          str(dashes))
+    rig.display.set_time("12:38pm")
+    for temp in (104, 58, 7, -5):
+        rig.display.set_temperature(temp)
+        reading = ink_rows(rig.renderer.pixels(rig.root_group), range(32, 64))
+        check(f"{temp}: digits on rows 1-5", reading == [1, 2, 3, 4, 5], str(reading))
+    rig.display.set_temperature(104)
     corners = [x for y in strip for x in rows[y]]
     check("idle: time and temperature each sit 1px in from their edge",
           min(corners) == 1 and max(corners) == 62, f"{min(corners)}..{max(corners)}")
@@ -373,6 +425,43 @@ def test_layout():
     rig.display.set_temperature(None)
     rows = lit_rows(rig.renderer.pixels(rig.root_group))
     check("on air: blank temperature leaves the clock", any(y <= 6 for y in rows))
+
+    from display import ICONS
+
+    art = dict(ICONS)
+    rig.display.refresh(False, [])
+    for temp, time_text in ((104, "12:38pm"), (58, "12:38pm"), (7, "9:40am")):
+        rig.display.set_time(time_text)
+        rig.display.set_temperature(temp)
+        bare = lit_rows(rig.renderer.pixels(rig.root_group))
+        for icon in art:
+            rig.display.set_temperature(temp, icon)
+            rows = lit_rows(rig.renderer.pixels(rig.root_group))
+            added = {y: sorted(set(rows.get(y, [])) - set(bare.get(y, [])))
+                     for y in range(7)}
+            added_xs = [x for row in added.values() for x in row]
+            time_end = max(x for y in range(7) for x in bare.get(y, []) if x < 32)
+            temp_start = min(x for y in range(7) for x in bare.get(y, []) if x >= 32)
+            where = f"{icon} at {temp}F"
+            check(f"{where}: drawn in the strip", bool(added_xs)
+                  and all(y <= 6 for y, row in added.items() if row)
+                  and set(rows) - set(range(7)) == set(bare) - set(range(7)), str(added))
+            if not added_xs:
+                continue
+            padding = min(len(row) - len(row.rstrip(".")) for row in art[icon])
+            check(f"{where}: {2 + padding}px clear of the temperature",
+                  temp_start - max(added_xs) == 3 + padding,
+                  f"{max(added_xs)} vs {temp_start}")
+            check(f"{where}: clear of the clock",
+                  min(added_xs) - time_end >= 3, f"{time_end} vs {min(added_xs)}")
+    rig.display.set_temperature(None, "sun")
+    rows = lit_rows(rig.renderer.pixels(rig.root_group))
+    check("a blank temperature hides the icon too",
+          not any(x >= 32 for y in range(7) for x in rows.get(y, [])), str(rows))
+    rig.display.set_temperature(58)
+    bare = rig.renderer.pixels(rig.root_group)
+    rig.display.set_temperature(58, "tornado")
+    check("an unknown icon name draws nothing", rig.renderer.pixels(rig.root_group) == bare)
 
     rig.display.connecting()
     rig.display.start_countdown(60)
