@@ -283,14 +283,16 @@ def test_muni():
     check("it starts one pixel from the left edge", row_xs and min(row_xs) == 1,
           f"min x {min(row_xs) if row_xs else '-'}")
     countdown = [y for y in rows if 23 <= y <= 30]
-    check("it sits on the bottom text row", bool(countdown), str(sorted(rows)))
-    check("it clears the last row for the status pixel",
-          rows.get(31) == [61], str(rows.get(31)))
+    check("its letters sit on rows 26-30, 1px above the bottom edge",
+          countdown and min(countdown) == 26 and max(countdown) == 30, str(sorted(rows)))
+    check("only its commas reach the last row, clear of the status pixel",
+          61 in rows.get(31, []) and all(x < 58 for x in rows.get(31, []) if x != 61),
+          str(rows.get(31)))
 
     rig.display.refresh(True, ["jimmie"])
     on_air = lit_rows(rig.renderer.pixels(rig.root_group))
     check("the names take the row back when someone is on air",
-          all(y <= 6 or y >= 8 for y in on_air) and 31 not in on_air)
+          all(y <= 6 or y >= 8 for y in on_air) and 61 not in on_air.get(31, []))
     names_xs = [x for y, row in on_air.items() if y >= 23 for x in row]
     check("and the countdown is not drawn underneath them",
           names_xs and max(names_xs) - min(names_xs) < 40,
@@ -418,9 +420,14 @@ def test_layout():
     badge = [y for y in rows if 8 <= y <= 22]
     names = [y for y in rows if y >= 23]
     check("on air: badge sits below the strip", bool(badge), str(sorted(rows)))
-    check("on air: names below the badge, clear of the last row",
-          names and max(names) <= 30, str(names))
-    check("on air: status pixel is hidden", 31 not in rows)
+    check("on air: names below the badge, only the j's tail on the last row",
+          names and min(names) == 26 and max(names) == 31, str(names))
+    check("on air: status pixel is hidden", 61 not in rows.get(31, []))
+    rig.display.refresh(True, ["sam"])
+    names = [y for y in lit_rows(rig.renderer.pixels(rig.root_group)) if y >= 23]
+    check("on air: letters keep a 1px margin above the bottom edge",
+          names and max(names) == 30, str(names))
+    rig.display.refresh(True, ["jimmie"])
 
     rig.display.set_temperature(None)
     rows = lit_rows(rig.renderer.pixels(rig.root_group))

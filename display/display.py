@@ -140,7 +140,7 @@ class Display:
             text=" ",
             color=NAMES_COLOR,
             x=0,
-            y=28,
+            y=29,
         )
 
         # Transit countdown, on the same row as the names: the names only
@@ -150,7 +150,7 @@ class Display:
             text="",
             color=TRANSIT_COLOR,
             x=1,
-            y=28,
+            y=29,
         )
         self._transit_text = ""
         self._on_air = False
