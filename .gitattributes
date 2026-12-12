@@ -1,0 +1,7 @@
+# 3D model exports: never rewrite line endings or show text diffs.
+*.3mf  binary
+*.stl  binary
+*.f3d  binary
+*.f3z  binary
+*.step -text -diff
+*.stp  -text -diff

@@ -1,0 +1,10 @@
+{
+	"autodeskProduct": "Fusion360",
+	"type": "script",
+	"author": "",
+	"description": {
+		"": "Export each part as 3MF and STL, and the design as STEP, into the repo's enclosure/ folder"
+	},
+	"supportedOS": "windows|mac",
+	"editEnabled": true
+}

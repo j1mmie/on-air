@@ -5,3 +5,4 @@ previews/
 .venv/
 __pycache__/
 .deploy/
+.vscode/
