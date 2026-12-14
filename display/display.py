@@ -42,7 +42,7 @@ STRIP_BASELINE = 6
 
 TIME_COLOR  = panel(dim(0x585858, STRIP_LEVEL))
 NAMES_COLOR = 0x404040
-TRANSIT_COLOR = panel(0x1E5078)  # Muni metro blue, dimmed to match the strip
+TRANSIT_COLOR = panel(dim(0x5A1E78, STRIP_LEVEL))  # purple
 
 # Temperature tints, coldest first: (upper bound in F, color)
 TEMP_BANDS = (
