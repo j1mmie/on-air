@@ -20,7 +20,7 @@ class NetworkManager:
         self._status.on_connecting()
         while not wifi.radio.connected:
             try:
-                wifi.radio.connect(os.getenv("WIFI_SSID"), os.getenv("WIFI_PASSWORD"))
+                wifi.radio.connect(os.getenv("CIRCUITPY_WIFI_SSID"), os.getenv("CIRCUITPY_WIFI_PASSWORD"))
                 print(f"Connected! IP: {wifi.radio.ipv4_address}")
             except Exception as e:
                 print(f"WiFi error: {e}")

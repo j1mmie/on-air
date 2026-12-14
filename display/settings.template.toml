@@ -1,5 +1,11 @@
-WIFI_SSID = "your-network-name"
-WIFI_PASSWORD = "your-password"
+# CircuitPython itself joins WiFi with these at boot, before code.py runs.
+CIRCUITPY_WIFI_SSID = "your-network-name"
+CIRCUITPY_WIFI_PASSWORD = "your-password"
+
+# Deploys over WiFi (tools/deploy.py --host). Turn this on once the sign works
+# over USB: from the next reset, the USB drive is off. Hold UP while pressing
+# reset to get it back. Letters and digits only. See display/readme.md.
+# CIRCUITPY_WEB_API_PASSWORD = "choose-a-long-password"
 
 # Where to read the temperature from, and which timezone the clock uses.
 # Pick ONE of the three forms below.

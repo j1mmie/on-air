@@ -3,6 +3,7 @@
 1. Plug in device, ensure CIRCUITPY drive appears
 2. Create settings.toml on the drive from settings.template.toml: WiFi credentials, plus a location for the clock and temperature
 3. Run `python tools/deploy.py`
+4. Optional: turn on deploys over WiFi, as described below
 
 The deploy script finds the board and checks it is the MatrixPortal S3 before
 going further. It compiles the modules to `.mpy` with the mpy-cross that matches
@@ -15,6 +16,34 @@ settings.toml, but it warns if WiFi or the location is missing. `--dry-run`
 stops after the plan, and `--no-compile` copies `.py` source instead.
 
 The libraries, if installing by hand: `circup install adafruit_display_text adafruit_display_shapes adafruit_httpserver adafruit_bitmap_font adafruit_requests adafruit_connection_manager adafruit_ntp`
+
+### Deploying over WiFi
+
+Once the sign works over USB, later deploys can skip the cable. To turn this on:
+
+1. Add `CIRCUITPY_WEB_API_PASSWORD` to settings.toml, set to a long password of letters and digits.
+2. Press the reset button.
+
+Then deploy with:
+
+```bash
+python tools/deploy.py --host 192.168.4.234   # the sign's IP address
+```
+
+The script asks for the password, or reads it from an environment variable of
+the same name. The sign's serial console is in the browser at
+`http://<ip>/cp/serial/`.
+
+**The USB drive goes away.** CircuitPython lets only one side write to the
+sign's files: a computer, or the sign itself, and deploys over WiFi count as
+the sign. So while the password is set, `boot.py` turns the USB drive off at
+every reset. Plugging the sign into a computer still powers it and still gives
+a serial console.
+
+**To get the drive back**, hold the UP button while pressing reset, and keep
+holding it for two seconds. The drive stays until the next reset. To turn
+WiFi deploys off for good, do that and then remove the password from
+settings.toml.
 
 ### What it shows
 

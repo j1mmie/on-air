@@ -5,6 +5,7 @@
     python tools/deploy.py --dry-run     # show the plan and stop
     python tools/deploy.py --no-compile  # copy .py source instead of compiling to .mpy
     python tools/deploy.py --drive D:    # use this drive instead of searching
+    python tools/deploy.py --host 192.168.4.234   # deploy over WiFi instead of USB
 
 Nothing is written until two things have been confirmed: that the board it
 found (board ID, CircuitPython version and UID, read from boot_out.txt) is the
@@ -12,6 +13,15 @@ right one, and the list of every file it will add, replace or delete - answer
 d at that prompt to see the source diff first. A board that isn't a
 MatrixPortal S3 needs its board ID typed out before it goes any further; the
 clicker is a QT Py.
+
+--host goes through CircuitPython's Web Workflow, which the board runs when
+settings.toml has CIRCUITPY_WIFI_SSID, CIRCUITPY_WIFI_PASSWORD and
+CIRCUITPY_WEB_API_PASSWORD. The password is read from the
+CIRCUITPY_WEB_API_PASSWORD environment variable (or circup's
+CIRCUP_WEBWORKFLOW_PASSWORD), or asked for. CircuitPython lets only one side
+write to CIRCUITPY, a computer over USB or the board itself, so WiFi deploys
+need the USB drive off: display/boot.py turns it off at reset once
+CIRCUITPY_WEB_API_PASSWORD is set, unless UP is held.
 
 Every file it replaces or deletes is copied to .deploy/backups/ first.
 settings.toml is never touched: missing settings and libraries are reported,
@@ -28,7 +38,10 @@ deleted when the .mpy goes on (and a stale .mpy when --no-compile puts the
 from __future__ import annotations
 
 import argparse
+import base64
 import difflib
+import getpass
+import json
 import os
 import platform
 import re
@@ -37,7 +50,9 @@ import string
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from datetime import datetime
@@ -65,6 +80,7 @@ REQUIRED_LIBS = [
     "adafruit_ntp",
 ]
 MPY_CROSS_URL = "https://adafruit-circuit-python.s3.amazonaws.com/bin/mpy-cross"
+PASSWORD_VARS = ("CIRCUITPY_WEB_API_PASSWORD", "CIRCUP_WEBWORKFLOW_PASSWORD")
 # Top-level entries that belong to the board or the filesystem, never listed.
 SYSTEM_ENTRIES = {"boot_out.txt", "System Volume Information"}
 TEXT_SUFFIXES = {".py", ".bdf"}
@@ -114,11 +130,219 @@ def confirm(question: str) -> bool:
     return ask(question) in ("y", "yes")
 
 
+# --- Reaching the board's files ----------------------------------------------
+# Paths are relative to the board's root, with forward slashes: "fonts/x.bdf".
+
+class Drive:
+    """CIRCUITPY, mounted as a drive over USB."""
+    kind = "Drive"
+
+    def __init__(self, root: Path):
+        self.root = root
+        self.where = str(root)
+
+    def read(self, path: str) -> bytes | None:
+        target = self.root / path
+        return target.read_bytes() if target.is_file() else None
+
+    def size(self, path: str) -> int | None:
+        """The file's size, or None if there's no file there."""
+        target = self.root / path
+        return target.stat().st_size if target.is_file() else None
+
+    def is_dir(self, path: str) -> bool:
+        return (self.root / path).is_dir()
+
+    def entries(self) -> list[tuple[str, bool]]:
+        """Top-level names, and whether each is a folder."""
+        return [(p.name, p.is_dir()) for p in self.root.iterdir()]
+
+    def write(self, path: str, data: bytes):
+        target = self.root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with open(target, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+
+    def delete(self, path: str):
+        (self.root / path).unlink()
+
+    def free(self) -> int | None:
+        return shutil.disk_usage(self.root).free
+
+    def sync(self):
+        if hasattr(os, "sync"):
+            os.sync()
+
+    def circup(self) -> tuple[list[str], dict]:
+        return ["--path", str(self.root)], {}
+
+    def redact(self, text: str) -> str:
+        return text
+
+
+class WebWorkflow:
+    """The same files over WiFi, through CircuitPython's Web Workflow file API."""
+    kind = "Host"
+
+    def __init__(self, host: str, password: str):
+        self.host = re.sub(r"^https?://", "", host).rstrip("/")
+        self.where = f"http://{self.host}"
+        self._password = password
+        token = base64.b64encode(f":{password}".encode()).decode()
+        self._auth = {"Authorization": f"Basic {token}"}
+        self._folders: dict[str, dict | None] = {}
+
+    def _call(self, method: str, path: str, data: bytes | None = None,
+              headers: dict | None = None, auth: bool = True,
+              attempts: int = 4) -> tuple[int, bytes]:
+        headers = {**(self._auth if auth else {}), **(headers or {})}
+        url = self.where + urllib.parse.quote(path)
+        last = None
+        # Every call is safe to repeat. Retries ride out the moment the board
+        # reloads after a write.
+        for attempt in range(attempts):
+            if attempt:
+                time.sleep(2)
+            request = urllib.request.Request(url, data=data, method=method, headers=headers)
+            try:
+                with urllib.request.urlopen(request, timeout=20) as response:
+                    return response.status, response.read()
+            except urllib.error.HTTPError as e:
+                return e.code, e.read()
+            except (urllib.error.URLError, OSError) as e:
+                last = getattr(e, "reason", e)
+        raise OSError(f"no answer from {self.where} ({last})")
+
+    @staticmethod
+    def _check(status: int, body: bytes, what: str):
+        if status < 300:
+            return
+        if status == 409:
+            raise OSError(f"{what}: the board says \"USB storage active\", so its files are "
+                          "read-only over WiFi. See \"Deploying over WiFi\" in display/readme.md.")
+        if status in (401, 403):
+            raise OSError(f"{what}: the board refused the password (HTTP {status})")
+        raise OSError(f"{what}: HTTP {status} {body[:120].decode(errors='replace').strip()}")
+
+    def connect(self) -> dict:
+        """The board's version.json, once the password has been checked."""
+        try:
+            status, body = self._call("GET", "/cp/version.json", auth=False, attempts=1)
+        except OSError as e:
+            raise Abort(f"Can't reach the board: {e}. Check the address, and that "
+                        "settings.toml has CIRCUITPY_WIFI_SSID and CIRCUITPY_WIFI_PASSWORD. "
+                        "If those were just added, press the board's reset button: the Web "
+                        "Workflow may not start properly until a full reset.")
+        if status != 200:
+            raise Abort(f"{self.where} answered HTTP {status}; it doesn't look like a "
+                        "CircuitPython board.")
+        info = json.loads(body)
+        status, body = self._call("GET", "/fs/", headers={"Accept": "application/json"})
+        if status in (401, 403):
+            raise Abort("The board refused the password. It's CIRCUITPY_WEB_API_PASSWORD in "
+                        "the board's settings.toml; with that unset, there's no way in over "
+                        "WiFi.")
+        self._check(status, body, "listing files")
+        self._folders[""] = self._parse(body)
+        return info
+
+    @staticmethod
+    def _parse(body: bytes) -> dict:
+        data = json.loads(body)
+        # Web API versions before 4 send the bare list of files.
+        return {"files": data} if isinstance(data, list) else data
+
+    def _folder(self, folder: str) -> dict | None:
+        """A folder's listing ("" is the top), kept until the next change."""
+        if folder not in self._folders:
+            status, body = self._call("GET", f"/fs/{folder}/",
+                                      headers={"Accept": "application/json"})
+            if status == 404:
+                self._folders[folder] = None
+            else:
+                self._check(status, body, f"listing {folder}/")
+                self._folders[folder] = self._parse(body)
+        return self._folders[folder]
+
+    def _entry(self, path: str) -> dict | None:
+        folder, _, name = path.rpartition("/")
+        listing = self._folder(folder)
+        if listing is None:
+            return None
+        return next((f for f in listing["files"] if f["name"] == name), None)
+
+    def read(self, path: str) -> bytes | None:
+        status, body = self._call("GET", f"/fs/{path}")
+        if status == 404:
+            return None
+        self._check(status, body, f"reading {path}")
+        return body
+
+    def size(self, path: str) -> int | None:
+        entry = self._entry(path)
+        return entry["file_size"] if entry and not entry["directory"] else None
+
+    def is_dir(self, path: str) -> bool:
+        entry = self._entry(path)
+        return bool(entry and entry["directory"])
+
+    def entries(self) -> list[tuple[str, bool]]:
+        return [(f["name"], f["directory"]) for f in self._folder("")["files"]]
+
+    def write(self, path: str, data: bytes):
+        parts = path.split("/")[:-1]
+        for n in range(1, len(parts) + 1):
+            folder = "/".join(parts[:n])
+            if not self.is_dir(folder):
+                status, body = self._call("PUT", f"/fs/{folder}/")
+                self._check(status, body, f"making {folder}/")
+                self._folders.clear()
+        stamp = {"X-Timestamp": str(int(time.time() * 1000))}
+        status, body = self._call("PUT", f"/fs/{path}", data=data, headers=stamp)
+        self._folders.clear()
+        if status == 500:
+            # What the board answers when CIRCUITPY is read-only to it: its USB
+            # drive is on, so only a computer may write.
+            raise OSError(f"writing {path}: HTTP 500. The board's files are read-only to it "
+                          "while its USB drive is on. See \"Deploying over WiFi\" in "
+                          "display/readme.md.")
+        self._check(status, body, f"writing {path}")
+
+    def delete(self, path: str):
+        status, body = self._call("DELETE", f"/fs/{path}")
+        self._folders.clear()
+        if status != 404:
+            self._check(status, body, f"deleting {path}")
+
+    def writable(self) -> bool:
+        return self._folder("").get("writable", True)
+
+    def free(self) -> int | None:
+        top = self._folder("")
+        if "free" in top and "block_size" in top:
+            return top["free"] * top["block_size"]
+        return None
+
+    def sync(self):
+        pass
+
+    def circup(self) -> tuple[list[str], dict]:
+        return ["--host", self.host], {"CIRCUP_WEBWORKFLOW_PASSWORD": self._password}
+
+    def redact(self, text: str) -> str:
+        """circup prints the board's URL with the password in it."""
+        for form in (self._password, urllib.parse.quote(self._password, safe="")):
+            text = text.replace(form, "********")
+        return text
+
+
 # --- Finding the board -------------------------------------------------------
 
 @dataclass
 class Device:
-    root: Path
+    storage: Drive | WebWorkflow
     label: str
     version: str
     board_name: str
@@ -128,6 +352,14 @@ class Device:
     @property
     def major(self) -> str:
         return self.version.split(".")[0]
+
+    @property
+    def where(self) -> str:
+        return self.storage.where
+
+    @property
+    def over_wifi(self) -> bool:
+        return isinstance(self.storage, WebWorkflow)
 
 
 def volume_label(root: Path) -> str:
@@ -153,7 +385,7 @@ def read_device(root: Path) -> Device | None:
         return match.group(1) if match else "unknown"
 
     return Device(
-        root=root,
+        storage=Drive(root),
         label=volume_label(root),
         version=head.group(1) if head else "unknown",
         board_name=head.group(2).strip() if head else (first.strip() or "unknown"),
@@ -203,7 +435,35 @@ def drive_path(text: str) -> Path:
     return Path(text)
 
 
-def choose_device(drive: str | None) -> Device:
+def web_password() -> str:
+    for name in PASSWORD_VARS:
+        if os.environ.get(name):
+            return os.environ[name]
+    if not sys.stdin.isatty():
+        raise Abort(f"Set {PASSWORD_VARS[0]} to the board's web API password.")
+    password = getpass.getpass("The board's CIRCUITPY_WEB_API_PASSWORD: ")
+    if not password:
+        raise Abort("No password; nothing was written.")
+    return password
+
+
+def web_device(host: str) -> Device:
+    web = WebWorkflow(host, web_password())
+    info = web.connect()
+    return Device(
+        storage=web,
+        label=info.get("hostname", ""),
+        version=info.get("version", "unknown"),
+        board_name=info.get("board_name", "unknown"),
+        board_id=info.get("board_id", "unknown"),
+        # Web API versions before 4 leave the UID out of version.json.
+        uid=info.get("UID") or "unknown",
+    )
+
+
+def choose_device(drive: str | None, host: str | None = None) -> Device:
+    if host:
+        return web_device(host)
     if drive:
         root = drive_path(drive)
         device = read_device(root)
@@ -220,7 +480,7 @@ def choose_device(drive: str | None) -> Device:
 
     print(bold(f"{len(devices)} CircuitPython boards are connected:"))
     for n, device in enumerate(devices, 1):
-        print(f"  {n}. {device.root}  {device.board_name}  (UID {device.uid})")
+        print(f"  {n}. {device.where}  {device.board_name}  (UID {device.uid})")
     answer = ask("Which one?", f"1-{len(devices)}")
     if not answer.isdigit() or not 1 <= int(answer) <= len(devices):
         raise Abort("No board chosen; nothing was written.")
@@ -253,7 +513,7 @@ def confirm_device(device: Device, dry_run: bool):
 
     label = f"  ({device.label})" if device.label else ""
     print(bold("Board"))
-    print(f"  {'Drive':<14} {device.root}{label}")
+    print(f"  {device.storage.kind:<14} {device.where}{label}")
     print(f"  {'Board':<14} {device.board_name}")
     print(f"  {'Board ID':<14} {device.board_id}  "
           + (green("the display's board") if board_ok else red(f"expected {EXPECTED_BOARD}")))
@@ -261,6 +521,13 @@ def confirm_device(device: Device, dry_run: bool):
     print(f"  {'UID':<14} {device.uid}  {history}")
     print()
 
+    if device.over_wifi and not device.storage.writable():
+        message = ("The board's USB drive is connected to a computer, which makes its files "
+                   "read-only over WiFi. Deploy over USB without --host instead, or press "
+                   "reset without holding UP to turn the drive off.")
+        if not dry_run:
+            raise Abort(message + " Nothing was written.")
+        print(yellow(f"! {message}\n"))
     if dry_run:
         return
     if not board_ok:
@@ -431,21 +698,24 @@ class Step:
 
 
 def plan(device: Device, items: list[Item]) -> list[Step]:
+    storage = device.storage
     steps = []
     for item in items:
-        target = device.root / item.dest
-        if target.is_file():
-            old = target.read_bytes()
-            steps.append(Step("same" if old == item.data else "replace", item.dest, item, len(old)))
-        else:
+        size = storage.size(item.dest)
+        if size is None:
             steps.append(Step("add", item.dest, item))
-        shadow = device.root / item.shadow if item.shadow else None
-        if shadow and shadow.is_file():
+        elif size != len(item.data):
+            steps.append(Step("replace", item.dest, item, size))
+        else:
+            same = storage.read(item.dest) == item.data
+            steps.append(Step("same" if same else "replace", item.dest, item, size))
+        shadow_size = storage.size(item.shadow) if item.shadow else None
+        if shadow_size is not None:
             if item.dest.endswith(".mpy"):
                 note = f"left there, it would be imported instead of {item.dest}"
             else:
                 note = f"stale compiled copy of {item.dest}"
-            steps.append(Step("delete", item.shadow, None, shadow.stat().st_size, note))
+            steps.append(Step("delete", item.shadow, None, shadow_size, note))
     return steps
 
 
@@ -453,15 +723,15 @@ def untouched(device: Device, steps: list[Step]) -> list[str]:
     """Top-level things on the board this deploy leaves alone."""
     ours = {s.dest.split("/")[0] for s in steps}
     names = []
-    for entry in sorted(device.root.iterdir(), key=lambda p: p.name.lower()):
-        if entry.name in ours or entry.name in SYSTEM_ENTRIES or entry.name.startswith("."):
+    for name, is_dir in sorted(device.storage.entries(), key=lambda e: e[0].lower()):
+        if name in ours or name in SYSTEM_ENTRIES or name.startswith("."):
             continue
-        names.append(entry.name + ("/" if entry.is_dir() else ""))
+        names.append(name + ("/" if is_dir else ""))
     return names
 
 
 def show_plan(device: Device, steps: list[Step], others: list[str]):
-    print(bold(f"Plan for {device.root}"))
+    print(bold(f"Plan for {device.where}"))
     colors = {"add": green, "replace": cyan, "delete": red}
     changes = [s for s in steps if s.action != "same"]
     width = max((len(s.dest) for s in changes), default=0)
@@ -501,8 +771,14 @@ def settings_keys(path: Path) -> set[str]:
 
 
 def check_settings(device: Device):
-    path = device.root / "settings.toml"
     print(bold("settings.toml") + dim("  (never written by this script)"))
+    if device.over_wifi:
+        # Reading it would send the WiFi password across the network in the clear.
+        print(green("  The board answered over WiFi, so its WiFi settings work."))
+        print(dim("  The rest isn't checked over WiFi; a USB deploy checks it."))
+        print()
+        return
+    path = device.storage.root / "settings.toml"
     if not path.is_file():
         print(red("  ! Missing, so the board can't join WiFi. Copy "
                   "display/settings.template.toml onto the drive and fill it in."))
@@ -510,7 +786,16 @@ def check_settings(device: Device):
         return
     keys = settings_keys(path)
     problems = [f"{key} isn't set, so the board can't join WiFi."
-                for key in ("WIFI_SSID", "WIFI_PASSWORD") if key not in keys]
+                for key in ("CIRCUITPY_WIFI_SSID", "CIRCUITPY_WIFI_PASSWORD") if key not in keys]
+    legacy = [key for key in ("WIFI_SSID", "WIFI_PASSWORD") if key in keys]
+    if legacy:
+        problems.append(f"{' and '.join(legacy)} are no longer read: rename them with a "
+                        "CIRCUITPY_ prefix.")
+    if "CIRCUITPY_WEB_API_PASSWORD" in keys:
+        print(dim("  CIRCUITPY_WEB_API_PASSWORD is set, so boot.py turns this USB drive off at "
+                  "each reset, for WiFi deploys. Hold UP while pressing reset to keep it."))
+    else:
+        print(dim("  CIRCUITPY_WEB_API_PASSWORD isn't set: USB deploys only."))
     if "LOCATION" not in keys and not {"LATITUDE", "LONGITUDE"} <= keys:
         problems.append("No LOCATION (or LATITUDE + LONGITUDE): no temperature, and the clock "
                         "runs on TZ_OFFSET, or UTC without it.")
@@ -526,10 +811,10 @@ def check_settings(device: Device):
 
 
 def missing_libs(device: Device) -> list[str]:
-    lib = device.root / "lib"
+    storage = device.storage
     return [name for name in REQUIRED_LIBS
-            if not ((lib / name).is_dir() or (lib / f"{name}.mpy").is_file()
-                    or (lib / f"{name}.py").is_file())]
+            if not (storage.is_dir(f"lib/{name}") or storage.size(f"lib/{name}.mpy") is not None
+                    or storage.size(f"lib/{name}.py") is not None)]
 
 
 def show_libs(missing: list[str]):
@@ -549,12 +834,12 @@ def show_diffs(device: Device, steps: list[Step]):
         item = s.item
         # The board's copy of this source: the file itself, or the .py its .mpy replaces.
         old_name = item.shadow if item.dest.endswith(".mpy") else item.dest
-        old_path = device.root / old_name
+        old = device.storage.read(old_name)
         new_lines = item.source.read_text(encoding="utf-8", errors="replace").splitlines()
         print(bold(f"--- {item.dest}"))
-        if old_path.is_file():
-            old_lines = old_path.read_text(encoding="utf-8", errors="replace").splitlines()
-        elif item.dest.endswith(".mpy") and (device.root / item.dest).is_file():
+        if old is not None:
+            old_lines = old.decode("utf-8", errors="replace").splitlines()
+        elif item.dest.endswith(".mpy") and device.storage.size(item.dest) is not None:
             print(dim("  The board only has a compiled copy; there's no source to compare.\n"))
             continue
         else:
@@ -583,9 +868,9 @@ def check_space(device: Device, steps: list[Step]):
     # The 4 KB per file covers rounding up to whole clusters.
     needed = sum(len(s.item.data) + 4096 for s in steps if s.action in ("add", "replace"))
     needed -= sum(s.old_size for s in steps if s.action == "replace")
-    free = shutil.disk_usage(device.root).free
-    if needed > free:
-        raise Abort(f"Not enough room on {device.root}: this needs about {kb(needed)} and "
+    free = device.storage.free()
+    if free is not None and needed > free:
+        raise Abort(f"Not enough room on {device.where}: this needs about {kb(needed)} and "
                     f"{kb(free)} is free. Nothing was written.")
 
 
@@ -594,20 +879,15 @@ def backup(device: Device, steps: list[Step]) -> Path | None:
     if not saving:
         return None
     folder = BACKUP_DIR / f"{datetime.now():%Y%m%d-%H%M%S}-{device.uid}"
-    for s in saving:
-        target = folder / s.dest
+    for name in [s.dest for s in saving] + ["boot_out.txt"]:
+        data = device.storage.read(name)
+        if data is None:
+            raise Abort(f"{name} vanished from the board before it could be backed up. "
+                        "Nothing was written; run the deploy again.")
+        target = folder / name
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(device.root / s.dest, target)
-    shutil.copy2(device.root / "boot_out.txt", folder / "boot_out.txt")
+        target.write_bytes(data)
     return folder
-
-
-def write_file(path: Path, data: bytes):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "wb") as f:
-        f.write(data)
-        f.flush()
-        os.fsync(f.fileno())
 
 
 def apply(device: Device, steps: list[Step], saved: Path | None):
@@ -618,31 +898,38 @@ def apply(device: Device, steps: list[Step], saved: Path | None):
     # code.py on top of old modules.
     order = ([s for s in writes if s.dest not in SOURCE_ONLY] + deletes
              + [s for s in writes if s.dest in SOURCE_ONLY])
+    storage = device.storage
     current = None
+    done = 0
     try:
         for s in order:
             current = s
-            target = device.root / s.dest
             if s.action == "delete":
-                target.unlink()
+                storage.delete(s.dest)
                 print(f"  {red('deleted')} {s.dest}")
             else:
-                write_file(target, s.item.data)
+                storage.write(s.dest, s.item.data)
                 print(f"  {green('wrote  ')} {s.dest}")
+            done += 1
     except (OSError, KeyboardInterrupt) as e:
         reason = "Interrupted" if isinstance(e, KeyboardInterrupt) else f"Failed on {current.dest}: {e}"
         hint = ""
         if isinstance(e, PermissionError) or getattr(e, "errno", None) == 30:
             hint = ("\nCIRCUITPY may be read-only to this computer: a boot.py that remounts "
                     "storage for the board does that.")
-        restore = f" or copy {rel(saved)}/ back onto the drive to undo it" if saved else ""
+        if done == 0:
+            raise Abort(f"{reason}{hint}\nNothing was written.")
+        restore = f" or copy {rel(saved)}/ back onto the board to undo it" if saved else ""
         raise Abort(f"{reason}{hint}\nThe board is part-way through the update. Run the deploy "
                     f"again to finish it{restore}.")
 
-    if hasattr(os, "sync"):
-        os.sync()
-    bad = [s.dest for s in writes if (device.root / s.dest).read_bytes() != s.item.data]
-    bad += [s.dest for s in deletes if (device.root / s.dest).exists()]
+    try:
+        storage.sync()
+        bad = [s.dest for s in writes if storage.read(s.dest) != s.item.data]
+        bad += [s.dest for s in deletes if storage.size(s.dest) is not None]
+    except OSError as e:
+        raise Abort(f"Everything was written, but reading it back failed: {e}. Run the deploy "
+                    "again to check.")
     if bad:
         raise Abort(f"Reading back didn't match for: {', '.join(bad)}. Run the deploy again.")
     print(green(f"  Read back and verified {len(writes)} written, {len(deletes)} deleted."))
@@ -651,7 +938,10 @@ def apply(device: Device, steps: list[Step], saved: Path | None):
 def offer_libs(device: Device, missing: list[str]):
     if not missing:
         return
-    manual = f"circup --path {device.root} install {' '.join(missing)}"
+    target, env = device.storage.circup()
+    manual = f"circup {' '.join(target)} install {' '.join(missing)}"
+    if device.over_wifi:
+        manual += f"   (with the password in CIRCUP_WEBWORKFLOW_PASSWORD)"
     circup = shutil.which("circup")
     print()
     if circup is None:
@@ -662,16 +952,21 @@ def offer_libs(device: Device, missing: list[str]):
     if not confirm(f"Install the {len(missing)} missing libraries with circup now?"):
         print(f"Skipped. The display won't start until they're installed.")
         return
-    result = subprocess.run([circup, "--path", str(device.root), "install", *missing])
-    if result.returncode != 0:
-        print(red(f"circup exited with {result.returncode}. Try again with:\n  {manual}"))
+    process = subprocess.Popen([circup, *target, "install", *missing], env={**os.environ, **env},
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                               errors="replace")
+    for line in process.stdout:
+        print(device.storage.redact(line), end="", flush=True)
+    code = process.wait()
+    if code != 0:
+        print(red(f"circup exited with {code}. Try again with:\n  {manual}"))
 
 
 # --- Main --------------------------------------------------------------------
 
 def run(args):
     print(bold("on-air display deploy") + "\n")
-    device = choose_device(args.drive)
+    device = choose_device(args.drive, args.host)
     confirm_device(device, args.dry_run)
 
     print(f"{bold('Source'):<14} {source_summary()}")
@@ -703,7 +998,7 @@ def run(args):
         check_space(device, steps)
         question = f"Write {writes} file(s)" + (f" and delete {deletes}" if deletes else "")
         while True:
-            answer = ask(f"{question} on {device.root}?", "y/N/d = show diffs")
+            answer = ask(f"{question} on {device.where}?", "y/N/d = show diffs")
             if answer == "d":
                 print()
                 show_diffs(device, steps)
@@ -722,16 +1017,22 @@ def run(args):
 
     offer_libs(device, missing)
     print()
+    console = f" ({device.where}/cp/serial/ over WiFi)" if device.over_wifi else ""
     print(green("Done.") + " The board restarts on its own once the files settle; its serial "
-          "console shows it booting.")
+          f"console{console} shows it booting.")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=__doc__.split("\n\n")[0],
         epilog="Run with no arguments for the usual interactive deploy.")
-    parser.add_argument("--drive", metavar="PATH",
-                        help="the board's drive or mount point, e.g. D: or /Volumes/CIRCUITPY")
+    where = parser.add_mutually_exclusive_group()
+    where.add_argument("--drive", metavar="PATH",
+                       help="the board's drive or mount point, e.g. D: or /Volumes/CIRCUITPY")
+    where.add_argument("--host", metavar="HOST",
+                       help="deploy over WiFi to the board at this IP or hostname, through "
+                            "its Web Workflow; the password comes from "
+                            f"{PASSWORD_VARS[0]} or is asked for")
     parser.add_argument("--no-compile", action="store_true",
                         help="copy .py source instead of compiling modules to .mpy")
     parser.add_argument("--mpy-cross", metavar="PATH",
@@ -742,6 +1043,10 @@ def main() -> int:
         run(args)
     except Abort as e:
         print(red(str(e)), file=sys.stderr)
+        return 1
+    except OSError as e:
+        # Writes and the read-back catch their own; anything here came before them.
+        print(red(f"Lost the board: {e}. Nothing was written."), file=sys.stderr)
         return 1
     except KeyboardInterrupt:
         print(red("\nStopped; nothing was written."), file=sys.stderr)

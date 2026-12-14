@@ -11,8 +11,8 @@ SHARED_DIR = ROOT / "shared"
 FAKES_DIR = HERE / "fakes"
 
 DEFAULT_SETTINGS = {
-    "WIFI_SSID": "fake-network",
-    "WIFI_PASSWORD": "fake-password",
+    "CIRCUITPY_WIFI_SSID": "fake-network",
+    "CIRCUITPY_WIFI_PASSWORD": "fake-password",
     "LOCATION": "78701",
 }
 
