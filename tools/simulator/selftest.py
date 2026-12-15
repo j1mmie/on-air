@@ -505,12 +505,12 @@ def test_status_pixel():
 
         rig.display.connecting()
         later(60)
-        check("amber stays lit while connecting", pixel() == (0xFF, 0x80, 0), str(pixel()))
+        check("amber stays lit while connecting", pixel() == (0xAA, 0x55, 0), str(pixel()))
 
         rig.display.server_ready()
-        check("green lights when the server is up", pixel() == (0, 0xFF, 0), str(pixel()))
+        check("green lights when the server is up", pixel() == (0, 0xAA, 0), str(pixel()))
         later(2.5)
-        check("green is still lit at 2.5s", pixel() == (0, 0xFF, 0), str(pixel()))
+        check("green is still lit at 2.5s", pixel() == (0, 0xAA, 0), str(pixel()))
         later(1)
         check("green goes out after 3s", pixel() == (0, 0, 0), str(pixel()))
         rig.display.refresh(True, ["jimmie"])
@@ -528,17 +528,59 @@ def test_status_pixel():
         rig.display.server_ready()
         rig.display.show_error()
         later(60)
-        check("red stays lit", pixel() == (0xFF, 0, 0), str(pixel()))
+        check("red stays lit", pixel() == (0xAA, 0, 0), str(pixel()))
         rig.display.refresh(True, ["jimmie"])
         rig.display.refresh(False, [])
-        check("and comes back after someone goes on and off air", pixel() == (0xFF, 0, 0),
+        check("and comes back after someone goes on and off air", pixel() == (0xAA, 0, 0),
               str(pixel()))
 
         rig.display.connecting()
         later(60)
-        check("amber after red stays lit", pixel() == (0xFF, 0x80, 0), str(pixel()))
+        check("amber after red stays lit", pixel() == (0xAA, 0x55, 0), str(pixel()))
     finally:
         time.monotonic = real_monotonic
+
+
+def test_panel_steps():
+    print("panel steps")
+    from display import BRIGHT, DARK, ICONS
+
+    rig = harness.Rig()
+    steps = {0, DARK, BRIGHT}
+
+    def off_step(pixels):
+        return sorted({p for p in pixels if not set(p) <= steps})
+
+    rig.display.connecting()
+    rig.display.start_countdown(60)
+    check("connecting: every color is a panel step",
+          not off_step(rig.renderer.pixels(rig.root_group)),
+          str(off_step(rig.renderer.pixels(rig.root_group))))
+
+    rig.display.server_ready()
+    rig.display.refresh(False, [])
+    rig.display.set_time("12:38pm")
+    rig.display.set_transit("N: 17, 34, 45m")
+    for temp in (7, 58, 72, 104):
+        for icon, _ in ICONS:
+            rig.display.set_temperature(temp, icon)
+            pixels = rig.renderer.pixels(rig.root_group)
+            del pixels[31 * 64 + 61]  # the status pixel is full brightness
+            where = f"off air, {icon} at {temp}F"
+            check(f"{where}: every color is a panel step", not off_step(pixels),
+                  str(off_step(pixels)))
+            check(f"{where}: nothing brighter than DARK",
+                  max(max(p) for p in pixels) == DARK, str(max(max(p) for p in pixels)))
+
+    rig.display.refresh(True, ["jimmie"])
+    pixels = rig.renderer.pixels(rig.root_group)
+    check("on air: every color is a panel step", not off_step(pixels), str(off_step(pixels)))
+    check("on air: the badge is at BRIGHT", (BRIGHT, BRIGHT, BRIGHT) in pixels
+          and (BRIGHT, 0, 0) in pixels)
+
+    rig.display.show_error()
+    pixels = rig.renderer.pixels(rig.root_group)
+    check("error: every color is a panel step", not off_step(pixels), str(off_step(pixels)))
 
 
 def test_end_to_end():
@@ -615,6 +657,7 @@ def main():
     test_muni_stale_policy()
     test_layout()
     test_status_pixel()
+    test_panel_steps()
     test_end_to_end()
     print()
     if failures:

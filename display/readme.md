@@ -80,7 +80,7 @@ icon: rain for drizzle, rain, showers and thunderstorms; otherwise wind streaks
 when it is blowing 20 mph or gusting 35 (`WINDY_MPH`, `WINDY_GUST_MPH` in
 `weather.py`); otherwise a sun for clear skies (a moon after dark), and a
 cloud for everything else - partly cloudy, overcast, fog and snow. The icons are pixel art in `display.py` (`ICONS`), drawn at the
-strip's brightness, so `STRIP_LEVEL` dims them along with the readings.
+strip's brightness, `DARK`.
 
 A failed fetch keeps the last reading on screen for half an hour before
 blanking it, and a clock that has never reached a server shows `--:--`.

@@ -16,40 +16,38 @@ def panel(rgb: int) -> int:
     return (rgb & 0xFF0000) | ((rgb & 0x00FF00) >> 8) | ((rgb & 0x0000FF) << 8)
 
 
-def dim(rgb: int, level: float) -> int:
-    """Scale each channel by level (0.0-1.0)."""
-    r = round(((rgb >> 16) & 0xFF) * level)
-    g = round(((rgb >> 8) & 0xFF) * level)
-    b = round((rgb & 0xFF) * level)
-    return (r << 16) | (g << 8) | b
+# Bits per color channel. Fewer bits let the panel redraw more often, which
+# cuts flicker. 2 bits give each channel four steps (0, 0x55, 0xAA, 0xFF), and
+# the sign uses two: DARK for everything shown off air, BRIGHT for On Air
+# and the status lights. The top step, 0xFF, goes unused. A value between
+# steps drops to the step below, so anything under 0x40 goes black. Build
+# every color from 0, DARK and BRIGHT.
+BIT_DEPTH = 2
+DARK = 0x55
+BRIGHT = 0xAA
 
-
-AMBER = panel(0xFF8000)
-GREEN = panel(0x00FF00)
-RED   = panel(0xFF0000)
+AMBER = panel(0xAA5500)
+GREEN = panel(0x00AA00)
+RED   = panel(0xAA0000)
 
 # Green only confirms the server came up, so it goes out after this long.
 # Amber (connecting) and red (error) stay lit for as long as they apply.
 GREEN_SECONDS = 3
 
-# Brightness of the time and temperature, relative to the colors below. The
-# panel's own brightness setting is only on or off, so dimming happens here.
-STRIP_LEVEL = 0.5
-
 # The time and temperature's baseline: digits take rows 1-5, a 1px margin
 # above them, and descenders drop to row 6.
 STRIP_BASELINE = 6
 
-TIME_COLOR  = panel(dim(0x585858, STRIP_LEVEL))
-NAMES_COLOR = 0x404040
-TRANSIT_COLOR = panel(dim(0x5A1E78, STRIP_LEVEL))  # purple
+TIME_COLOR  = panel(0x555555)
+NAMES_COLOR = panel(0x555555)
+TRANSIT_COLOR = panel(0x550055)  # purple
 
 # Temperature tints, coldest first: (upper bound in F, color)
 TEMP_BANDS = (
-    (32,  panel(dim(0x2A4A6E, STRIP_LEVEL))),  # freezing - ice blue
-    (60,  panel(dim(0x1C5E58, STRIP_LEVEL))),  # cool     - teal
-    (80,  panel(dim(0x2A5E2A, STRIP_LEVEL))),  # mild     - green
-    (999, panel(dim(0x6E3C08, STRIP_LEVEL))),  # hot      - amber
+    (32,  panel(0x000055)),  # freezing - blue
+    (60,  panel(0x005555)),  # cool     - teal
+    (80,  panel(0x005500)),  # mild     - green
+    (999, panel(0x555500)),  # hot      - yellow
 )
 
 # Weather icon, left of the temperature. Each is drawn right-aligned in a 9x7
@@ -60,14 +58,11 @@ ICON_W, ICON_H = 9, 7
 ICON_GAP = 2  # blank columns between the icon and the temperature
 
 ICON_COLORS = (
-    # A solid 5x5 block, so far dimmer than the outlines. This low, the panel
-    # has few steps per channel: a straight quarter (0x201C00) turns orange.
-    ("Y", 0x2B2500),  # sun
-    ("C", 0x606060),  # cloud
-    ("c", 0x383838),  # cloud's underside
-    ("B", 0x2060B0),  # rain
-    ("M", 0x605C40),  # moon
-    ("W", 0x587480),  # wind
+    ("Y", 0x555500),  # sun
+    ("C", 0x555555),  # cloud
+    ("B", 0x000055),  # rain
+    ("M", 0x555555),  # moon
+    ("W", 0x555555),  # wind
 )
 
 ICONS = (
@@ -95,14 +90,14 @@ ICONS = (
         ".CCCCCCC.",
         "CCCCCCCCC",
         "CCCCCCCCC",
-        ".ccccccc.",
+        ".CCCCCCC.",
         ".........",
     )),
     ("rain", (
         "....CCC..",
         ".CCCCCCC.",
         "CCCCCCCCC",
-        ".ccccccc.",
+        ".CCCCCCC.",
         ".........",
         ".B..B..B.",
         "B..B..B..",
@@ -123,9 +118,7 @@ class Display:
     def __init__(self):
         displayio.release_displays()
         matrix = rgbmatrix.RGBMatrix(
-            # 6 bits gives 64 steps per channel: enough low steps that the
-            # dimmed strip keeps its tints instead of collapsing to grey.
-            width=64, height=32, bit_depth=6,
+            width=64, height=32, bit_depth=BIT_DEPTH,
             rgb_pins=[
                 board.MTX_R1, board.MTX_G1, board.MTX_B1,
                 board.MTX_R2, board.MTX_G2, board.MTX_B2,
@@ -306,13 +299,13 @@ class Display:
         self._apply_transit()
         if is_on_air:
             if self._circle is None:
-                self._circle = Circle(10, 15, 5, fill=0xFF0000)
+                self._circle = Circle(10, 15, 5, fill=RED)
                 self._group.append(self._circle)
             if self._status_label is None:
                 self._status_label = label.Label(
                     terminalio.FONT,
                     text="On Air",
-                    color=0xFFFFFF,
+                    color=panel(0xAAAAAA),
                     anchor_point=(0, 0.5),
                     anchored_position=(20, 16),
                 )
@@ -378,7 +371,7 @@ def _icon_grid():
     palette.make_transparent(0)
     shade = {}
     for index, (char, rgb) in enumerate(ICON_COLORS, 1):
-        palette[index] = panel(dim(rgb, STRIP_LEVEL))
+        palette[index] = panel(rgb)
         shade[char] = index
 
     tiles = {}

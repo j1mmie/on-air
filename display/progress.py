@@ -13,7 +13,7 @@ class ProgressBar:
         self._bitmap = displayio.Bitmap(_MAX_DOTS, 1, 2)
         self._palette = displayio.Palette(2)
         self._palette[0] = 0x000000
-        self._palette[1] = 0xFFFFFF
+        self._palette[1] = 0xAAAAAA  # display.BRIGHT
         self._palette.make_transparent(0)
         self._tile = displayio.TileGrid(
             self._bitmap,
