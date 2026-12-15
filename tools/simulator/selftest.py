@@ -238,6 +238,16 @@ def test_muni():
     muni._fetched_at -= 3600
     check("an empty list blanks the row", muni.text() == "")
 
+    # Under a minute away would read as 0, which tells nobody anything.
+    adafruit_requests.muni_minutes = [0.5, 17.4]
+    soon = Muni(session, api_key="k", stop_code="13911")
+    check("a departure under a minute away is never fetched as 0",
+          soon.update() and soon.minutes() == [17], str(soon.minutes()))
+    soon._fetched_at -= 990
+    check("a departure counting down past a minute drops off, not to 0",
+          soon.minutes() == [], str(soon.minutes()))
+    adafruit_requests.muni_minutes = [17.4, 34.2, 45.9]
+
     adafruit_requests.muni_siri_wrapper = True
     wrapped = Muni(session, api_key="k", stop_code="13911")
     check("the spec's Siri wrapper is accepted too",

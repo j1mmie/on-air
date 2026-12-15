@@ -13,7 +13,7 @@ _STOP_MONITORING = "https://api.511.org/transit/StopMonitoring"
 
 _TIMEOUT = 15
 _MAX_DEPARTURES = 3   # four entries would overflow the 64px panel
-_JUST_MISSED = 45     # seconds past due before a departure is dropped
+_SOON = 60            # under a minute away reads as 0, which says nothing: hide it
 
 
 class Muni:
@@ -69,8 +69,8 @@ class Muni:
                 if when is None:
                     continue
                 wait = when - now
-                if wait > -_JUST_MISSED:
-                    waits.append(wait if wait > 0 else 0)
+                if wait >= _SOON:
+                    waits.append(wait)
 
             waits.sort()
             self._waits = waits[:_MAX_DEPARTURES]
@@ -94,9 +94,9 @@ class Muni:
         out = []
         for wait in self._waits:
             left = wait - elapsed
-            if left <= -_JUST_MISSED:
-                continue   # it left while we were waiting for the next fetch
-            out.append(int(left // 60) if left > 0 else 0)
+            if left < _SOON:
+                continue   # due any second, or gone since the fetch
+            out.append(int(left // 60))
         return out
 
     def text(self) -> str:
